@@ -16,23 +16,35 @@ a{color:var(--green)}h1{font-size:clamp(26px,4vw,38px);letter-spacing:-.04em;mar
 .scroll{overflow-x:auto;overscroll-behavior-x:contain;max-height:68vh}table{border-collapse:separate;border-spacing:0;width:100%;font-size:14px;white-space:nowrap}th,td{text-align:right;border-bottom:1px solid #e8edf1;padding:10px 14px}thead th{position:sticky;top:0;background:#edf2f6;color:#40596c;font-weight:600;font-size:13px;z-index:3}tbody tr:hover td{background:#f1f8f8}td:first-child,th:first-child{text-align:left;position:sticky;left:0;background:white;z-index:2;font-weight:600}thead th:first-child{z-index:4;background:#edf2f6}td:first-child small{font-size:12px;color:var(--dim);margin-left:7px;font-weight:400}.ratio{display:flex;gap:14px;align-items:center;justify-content:flex-end}.track{position:relative;display:block;width:155px;height:11px;background:linear-gradient(90deg,#f8ede8 49.5%,#8094a1 49.5% 50.5%,#e7f5f0 50.5%);border-radius:3px}.track i{position:absolute;top:0;height:11px;background:currentColor;border-radius:2px}.ratio b{min-width:59px}
 #detail{margin:12px 0;min-height:43px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 footer{font-size:13px;margin-top:16px;line-height:1.9;color:var(--mid)}[hidden]{display:none!important}
-.hint{display:none}
+.hint{display:none}.tools label{min-width:0}.tools select{width:100%;min-width:0}
+.series td{border-top:2px solid var(--line)}
+.value{display:inline-block;text-align:right;min-width:85px;position:relative;isolation:isolate}
+.value i{position:absolute;inset:0 auto 0 0;background:#d8eee9;z-index:-1;border-radius:3px}
+.empty{color:var(--red);font-weight:600}
+@media(max-width:660px){.switches{width:100%;display:grid;grid-template-columns:repeat(3,1fr)}.switches button{padding:8px 4px}.tools label{flex:1 1 135px}#detail select,#detail input{max-width:100%}}
 @media(max-width:660px){main{padding:18px 12px}.tools{gap:8px}.tools label:first-child{flex-basis:100%;min-width:0}.badges{gap:14px;padding:14px 12px}.badge b{font-size:23px}.switches button{font-size:14px}.track{width:80px}td,th{padding:9px}.stack{flex-basis:100%}#detail>*{flex:1}table{font-size:13px}.hint{display:block;font-size:12px;color:var(--mid);text-align:right;padding:6px 12px}}
 @media(max-width:365px){.badge{font-size:11px}.badges{gap:9px}.track{width:55px}.ratio{gap:5px}}
 </style>
 <main>
   <div class="top"><div class="brand"><span class="mark"></span>bomalloc</div><span class="sub" id="meta"></span></div>
   <h1>分配器性能对照</h1>
-  <p>每次测量启动独立进程，轮换四个分配器的出场顺序。按场景分别比较，保留领先和落后的结果。</p>
+  <p id="intro"></p>
   <div class="tools">
     <label>运行环境<select id="platform"></select></label>
     <label>对照分配器<select id="peer"><option value="0">mimalloc</option><option value="1">jemalloc</option><option value="2">System</option></select></label>
+    <label hidden>对象大小<select id="stride"><option value="all">全部大小</option><option value="64">64 B</option><option value="4096">4 KiB</option><option value="131072">128 KiB</option><option value="1048576">1 MiB</option></select></label>
+    <label hidden>采样批次<select id="batch"><option value="spread">首测 · 12 轮</option><option value="repeat">复测 · 24 轮</option></select></label>
+    <label hidden>对照方式<select id="wideMode"><option value="wide">四个分配器</option><option value="policy">Arena 映射策略</option></select></label>
+    <label hidden>大页实验<select id="group"><option value="regions">大块缓存</option><option value="mapping">连续分配</option><option value="remote">跨线程释放</option><option value="control">通用负载</option></select></label>
   </div>
   <div class="bar">
     <div class="switches" role="group" aria-label="测量维度">
       <button data-view="speed" aria-pressed="true">吞吐</button>
       <button data-view="latency" aria-pressed="false">尾延迟</button>
       <button data-view="memory" aria-pressed="false">内存回落</button>
+      <button data-view="spread" aria-pressed="false">地址跨度</button>
+      <button data-view="wide" aria-pressed="false">单笔大块</button>
+      <button data-view="density" aria-pressed="false">Linux 大页</button>
     </div>
     <span class="sub" id="machine"></span>
   </div>
@@ -41,6 +53,7 @@ footer{font-size:13px;margin-top:16px;line-height:1.9;color:var(--mid)}[hidden]{
     <select id="sort" aria-label="排序"><option value="0">按测试顺序</option><option value="1">优先看落后项</option><option value="-1">优先看领先项</option></select>
     <input type="search" id="query" aria-label="筛选场景名称" placeholder="搜索场景，例如 mixed">
     <select id="metric" aria-label="内存指标" hidden><option value="rss">驻留内存 RSS</option><option value="footprint">物理内存占用</option></select>
+    <select id="phase" aria-label="地址跨度测量阶段" hidden><option value="reuse">复用和读写 · ns</option><option value="setup">映射与回收 · µs</option></select>
   </div>
   <div class="panel">
     <div id="totals" class="badges" aria-live="polite"></div>
@@ -50,7 +63,8 @@ footer{font-size:13px;margin-top:16px;line-height:1.9;color:var(--mid)}[hidden]{
   </div>
   <footer>
     <a id="raw" href="#">原始 CSV</a>　<a id="env" href="#">运行环境与校验值</a>　<a href="../README.md">负载定义</a>
-    <br>结果仅反映所列机器和测试条件。Linux ARM64 与 macOS 使用同一台 Apple M6，两个环境分时运行。Linux x86-64 使用共享运行器。
+    　<a href="../lab.md">实验方法</a>　<a href="../experiments/address.md">地址实验表</a>　<a href="../experiments/mapping.md">大页实验表</a>
+    <br>结果仅反映所列机器和测试条件。Linux ARM64 与 macOS 在同一台 Apple M6 上分时运行。Linux 和 Windows x86-64 使用各自的共享运行器。
   </footer>
 </main>
 <script type="application/json" id="data">__RECORDINGS__</script>
@@ -60,30 +74,140 @@ const data = JSON.parse(document.getElementById("data").textContent);
 const el = id => document.getElementById(id);
 const names = ["mimalloc","jemalloc","System"];
 const buttons = document.querySelectorAll("button[data-view]");
-let view = "speed";
+const readView = () => Array.from(buttons, b=>b.dataset.view).find(v=>v===location.hash.slice(1)) || "speed";
+let view = readView();
 data.forEach((d, i) => el("platform").add(new Option(d.label, i)));
 const n2 = v => v.toLocaleString("zh-CN",{minimumFractionDigits:2, maximumFractionDigits:2});
 const cl = ratio => ratio>1.05 ? "good" : ratio<.95 ? "bad" : "even";
 const title = r => r.case+'<small>× '+r.threads+'</small>';
-const row = cells => '<tr>'+cells.map(c=>'<td>'+c+'</td>').join("")+'</tr>';
+const row = (cells,series=false) => '<tr'+(series?' class="series"':'')+'>'+cells.map(c=>'<td>'+c+'</td>').join("")+'</tr>';
+const sizeName = bytes => bytes>=1048576 ? (bytes/1048576)+" MiB" : bytes>=1024 ? (bytes/1024)+" KiB" : bytes+" B";
+const capacity = mib => mib==="1048576" ? "1 TiB" : mib%1024===0 ? (mib/1024)+" GiB" : Number(mib).toLocaleString()+" MiB";
+const timing = (v,max) => '<span class="value"><i style="width:'+(100*v/max)+'%"></i>'+n2(v)+'</span>';
+const ticks = (t,rounds) => t.ok+" / "+rounds;
+const counted = (names,values) => names.map(k=>n2(values[k]));
 function ratioBar(v) {
   const w=Math.min(50,Math.abs(Math.log2(v))*25);
   const start=v>1?50:50-w;
   return '<span class="ratio '+cl(v)+'"><span class="track"><i style="left:'+start+'%;width:'+w+'%"></i></span><b>'+v.toFixed(2)+'×</b></span>';
 }
+function spreadTable(d, batch, rounds) {
+  const setup = el("phase").value==="setup";
+  const cols = setup
+    ? ["对象 · 跨度","准备 µs","归还段 µs","解除映射 µs","RSS 增量 MiB","成功轮数"]
+    : ["对象 · 跨度","周期 ns","纯分配 ns","归还 ns","单独写入 ns","跨段读 ns","相对 MAD %","成功轮数"];
+  const lines = [];
+  for(const [size,cells] of Object.entries(d[batch])) {
+    if(el("stride").value!=="all" && el("stride").value!==size)continue;
+    const field=setup?"map":"cycle";
+    const max=Math.max(...Object.values(cells).map(t=>t[field]||0));
+    Object.entries(cells).forEach(([dist,t],i)=>{
+      const label=sizeName(size)+"<small>"+capacity(dist)+"</small>";
+      const fields=setup?["collect","unmap","rss"]:["alloc_only","free","write_only","read"];
+      const values=t.ok ? [timing(t[field],max),...counted(fields,t)] :
+        ['<span class="empty">未能预留</span>',...fields.map(()=>"—")];
+      if(!setup)values.push(t.ok?t.mad.toFixed(1)+" / "+t.alloc_mad.toFixed(1):"—");
+      lines.push(row([label,...values,ticks(t,rounds)],i===0 && lines.length>0));
+    });
+  }
+  const caption=setup
+    ? "每轮预留地址范围、启用并预触碰 64 个段，准备耗时包含这三步。后两列计时分别覆盖归还所有段和销毁整个映射。RSS 是预触碰后相对进程基线的增量。色条按同一对象大小的最长准备时间缩放。"
+    : "周期包含四线程归还、原线程重新分配和写入，单位为 ns/对象。纯分配含记录指针，与单独写入另行测量。跨段读按每次读计时。相对 MAD 依次对应周期和纯分配。色条越短，周期越短，每种对象大小单独缩放。1 MiB 每轮仅 64 个对象，同步开销占比较高。";
+  return {cols,html:lines.join(""),caption};
+}
+function wideTable(d, policy, rounds) {
+  const labels={bo:"bomalloc",mi:"mimalloc",je:"jemalloc",sys:"System",ordinary:"普通映射",noreserve:"MAP_NORESERVE"};
+  const cols=["申请 · "+(policy?"策略":"分配器"),"合计 µs","成功轮数","申请 µs","首次写入 µs","释放 µs","RSS 增量 MiB","相对 MAD %"];
+  const lines=[];
+  for(const [size,cells] of Object.entries(policy?d.policy:d.wide)) {
+    const max=Math.max(...Object.values(cells).map(t=>t.cycle||0));
+    Object.entries(cells).forEach(([a,t],i)=>{
+      const label=capacity(size)+"<small>"+labels[a]+"</small>";
+      const cycle=t.ok?timing(t.cycle,max):'<span class="empty">拒绝</span>';
+      const values=t.ok?[...counted(["alloc","touch","free","rss"],t),t.mad.toFixed(1)]:Array(5).fill("—");
+      lines.push(row([label,cycle,ticks(t,rounds),...values],i===0 && lines.length>0));
+    });
+  }
+  let caption="合计为申请、写入和释放，不含验证与读操作。各列单独取中位数，失败请求不计入时间。色条在每个申请大小内按合计耗时缩放，越短越好。RSS 是写入后相对进程基线的增量。";
+  if(policy)caption+=" 当前 overcommit_memory 为 "+d.overcommit+"。MAP_NORESERVE 只在实验中启用，成功预留不能保证后续写入成功。";
+  if(d.directory.startsWith("windows"))caption+=" Windows 单次申请测到 256 MiB，以限制提交量。地址跨度仍测到 1 TiB。";
+  return {cols,html:lines.join(""),caption};
+}
+function densityTable(d) {
+  const group=el("group").value;
+  const remote=group==="remote", control=group==="control", large=group==="regions";
+  const labels={none:"不写载荷",sparse:"稀疏",dense:"密集",fade:"密集转稀疏",late:"稀疏转密集"};
+  const unit=large?"µs":"ns";
+  const cols=[remote?"线程 · 载荷":control?"场景 · 线程":"对象 · 写入","加速比","普通 "+unit,"默认 "+unit];
+  if(!control && !large)cols.push("3 次 ns","15 次 ns");
+  if(remote)cols.push("仅释放 ns","保留 MiB");
+  else if(!control)cols.push("RSS 增量 MiB","匿名大页 MiB");
+  cols.push("相对 MAD %");
+  let last="";
+  const html=Object.entries(d.density[group]).map(([key,variants])=>{
+    const [size,suffix]=key.split("/");
+    const label=(remote?size+" 线程":control?size:sizeName(size))+"<small>"+
+      (remote?(16*suffix)+" MiB":control?suffix+" 线程":labels[suffix])+"</small>";
+    const a=variants.ordinary,b=variants.default;
+    const pair=k=>n2(a[k])+" / "+n2(b[k]);
+    const values=[label,ratioBar(a.ns/b.ns),n2(a.ns/(large?1000:1)),n2(b.ns/(large?1000:1))];
+    if(!control && !large)values.push(n2(variants.depth3.ns),n2(variants.depth15.ns));
+    if(remote)values.push(pair("elapsed"),pair("held"));
+    else if(!control)values.push(pair("rss"),pair("thp"));
+    values.push(a.mad.toFixed(1)+" / "+b.mad.toFixed(1));
+    const change=!control && last!=="" && last!==size;
+    last=size;
+    return row(values,change);
+  }).join("");
+  let caption="加速比为普通版耗时除以默认版耗时，大于 1 表示默认版更快。成对数字按普通版和默认版排列。";
+  if(remote)caption+=" 每个对象 64 B。计时含重新分配和写入，保留量在归还线程退出前记录。";
+  else if(!control)caption+=" 计时包含分配、按指定密度写入和释放，内存为写入后相对基线的增量。";
+  if(!control && !large)caption+=" 默认最多连续建议 7 个段，另测了 3 和 15 个段。";
+  return {cols,html,caption};
+}
 function draw(){
+  const spread=view==="spread", wide=view==="wide", density=view==="density";
+  const experiment=spread||wide||density;
+  const platform=el("platform");
+  if(density && !data[Number(platform.value)].density) {
+    const arm=data[Number(platform.value)].directory.endsWith("arm64");
+    platform.value=String(data.findIndex(d=>d.density && arm===d.directory.endsWith("arm64")));
+  }
+  Array.from(platform.options).forEach((o,i)=>o.disabled=density&&!data[i].density);
   const d=data[Number(el("platform").value)],p=Number(el("peer").value),other=names[p];
   const speed=view==="speed", mem=view==="memory", hasFootprint=!!d.memory[0].footprint;
-  el("meta").textContent=(d.times.length+d.latency.length+d.memory.length)+" 个场景  ·  4 个分配器  ·  "+d.rounds+" 轮";
+  const batch=spread&&d.repeat?el("batch").value:"spread";
+  const policy=wide && d.policy && el("wideMode").value==="policy";
+  const suite=density?"mapping":batch==="repeat"?"repeat":"span";
+  const rounds=experiment?d[suite+"_rounds"]:d.rounds;
+  const folder=(experiment?"../experiments/"+suite+"/":"")+d.directory+"/";
+  const context=spread?"128 MiB 工作集  ·  64 个段":density?"Linux 透明大页":
+    wide?(policy?"Linux 映射策略":"4 个分配器")+"  ·  128 次写入":
+    (d.times.length+d.latency.length+d.memory.length)+" 个场景  ·  4 个分配器";
+  el("meta").textContent=context+"  ·  "+rounds+" 轮";
+  el("intro").textContent=spread?"只测 bomalloc-core。保持 64 个 2 MiB 段可读写，将首尾地址跨度从 128 MiB 扩到 1 TiB。":
+    wide?"每次申请一块连续内存，只在包括首尾的 128 个位置各写一个字节，单独记录申请、写入和释放时间。":
+    density?"比较默认策略和关闭大页提示的同版 bomalloc。由 Linux 决定是否使用大页。":
+    "每次测量启动独立进程，轮换四个分配器的出场顺序。按场景分别比较，保留领先和落后的结果。";
   el("machine").textContent=d.cpu+"  ·  "+d.cpus+" CPU  ·  "+d.page/1024+" KiB 页";
-  el("raw").href=d.directory+"/raw.csv";el("env").href=d.directory+"/environment.json";
-  el("detail").hidden=!speed && !(mem&&hasFootprint);
+  el("raw").href=folder+(experiment?"samples.jsonl":"raw.csv");
+  el("raw").textContent=experiment?"原始 JSONL":"原始 CSV";
+  el("env").href=folder+"environment.json";
+  el("detail").hidden=!speed && !(mem&&hasFootprint) && !spread;
+  el("peer").parentElement.hidden=experiment;
+  el("stride").parentElement.hidden=!spread;
+  el("batch").parentElement.hidden=!(spread&&d.repeat);
+  el("phase").hidden=!spread;
+  el("wideMode").parentElement.hidden=!(wide&&d.policy);
+  el("group").parentElement.hidden=!density;
   ["suite","sort","query"].forEach(id=>el(id).hidden=!speed);
   el("metric").hidden=!(mem&&hasFootprint);
   buttons.forEach(b=>b.setAttribute("aria-pressed",String(view===b.dataset.view)));
   el("totals").hidden=!speed;
   let cols,html="",caption;
-  if(speed){
+  if(experiment){
+    ({cols,html,caption}=spread?spreadTable(d,batch,rounds):wide?wideTable(d,policy,rounds):densityTable(d));
+  }else if(speed){
     const q=el("query").value.trim().toLowerCase(),s=Number(el("suite").value),order=Number(el("sort").value);
     const rows=d.times.filter(r=>(s===-1||r.suite===s)&&r.case.includes(q));
     if(order)rows.sort((a,b)=>order*(a.ratios[p]-b.ratios[p]));
@@ -112,8 +236,9 @@ function draw(){
   el("rows").innerHTML=html;
   document.querySelector(".scroll").scrollTo(0,0);
 }
-buttons.forEach(b=>b.addEventListener("click",()=>{view=b.dataset.view;draw();}));
-["platform","peer","suite","sort","metric"].forEach(k=>el(k).addEventListener("change",draw));
+buttons.forEach(b=>b.addEventListener("click",()=>{location.hash=b.dataset.view;}));
+window.addEventListener("hashchange",()=>{view=readView();draw();});
+["platform","peer","suite","sort","metric","stride","batch","phase","wideMode","group"].forEach(k=>el(k).addEventListener("change",draw));
 el("query").addEventListener("input",draw);
 draw();
 </script>

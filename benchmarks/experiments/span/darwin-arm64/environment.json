@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "revision": "88aa5d07a21b6bc28f39b037b17c87f57f21aff5044b504f74b1a65c8df8d567",
+  "scripts": "48736e7c49ba0230d3890720c10acbb3aa98de1bf7cbe0dce422b756b133bdd4",
+  "rounds": 12,
+  "seed": 409627,
+  "host": "Darwin",
+  "arch": "arm64",
+  "cpu": "Apple M6",
+  "cpus": 12,
+  "os_release": "27.0.0",
+  "page_bytes": 16384,
+  "rustflags": "",
+  "rustc": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)",
+  "started_utc": "2026-12-24T08:50:40.502695+00:00",
+  "binary": "0d09aab01c6de26acb54c65739ffab3d12044b9cc61db13520bc802d5ce3b543",
+  "raw_sha256": "f8636a549bccd0b3a00d1749accf0e2ee5bb5f820bb025a0d2ae787b3fc5ddd0",
+  "ended_utc": "2026-12-24T08:50:51.086426+00:00"
+}

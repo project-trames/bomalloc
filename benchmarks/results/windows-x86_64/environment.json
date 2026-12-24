@@ -1,0 +1,256 @@
+{
+  "schema": 2,
+  "label": "Windows x86-64 (GitHub Actions, MinGW)",
+  "os": "Windows",
+  "arch": "AMD64",
+  "started_utc": "2026-12-24T08:52:14.350524+00:00",
+  "cpu": "AMD EPYC 9V45 96-Core Processor",
+  "libc": [
+    "",
+    ""
+  ],
+  "python": "3.12.10",
+  "rustflags": "",
+  "os_release": "2025Server",
+  "cpus": 2,
+  "page_bytes": 4096,
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "cc": "gcc (Rev8, Built by MSYS2 project) 16.2.0",
+  "sqlite": "3.55.0",
+  "scale": 4,
+  "rounds": 8,
+  "seed": 1729,
+  "cases": [
+    [
+      "tiny",
+      1
+    ],
+    [
+      "hot",
+      1
+    ],
+    [
+      "hot",
+      4
+    ],
+    [
+      "page",
+      1
+    ],
+    [
+      "bulk",
+      1
+    ],
+    [
+      "bulk",
+      4
+    ],
+    [
+      "small-random",
+      1
+    ],
+    [
+      "small-random",
+      4
+    ],
+    [
+      "boundaries",
+      1
+    ],
+    [
+      "mixed",
+      1
+    ],
+    [
+      "mixed",
+      2
+    ],
+    [
+      "mixed",
+      4
+    ],
+    [
+      "mixed",
+      8
+    ],
+    [
+      "latency",
+      1
+    ],
+    [
+      "latency",
+      4
+    ],
+    [
+      "medium",
+      1
+    ],
+    [
+      "medium",
+      4
+    ],
+    [
+      "aligned",
+      1
+    ],
+    [
+      "zero",
+      1
+    ],
+    [
+      "resize",
+      1
+    ],
+    [
+      "large",
+      1
+    ],
+    [
+      "large-random",
+      1
+    ],
+    [
+      "large-random",
+      4
+    ],
+    [
+      "medium-random",
+      1
+    ],
+    [
+      "medium-random",
+      4
+    ],
+    [
+      "huge",
+      1
+    ],
+    [
+      "remote",
+      1
+    ],
+    [
+      "remote",
+      4
+    ],
+    [
+      "striped",
+      4
+    ],
+    [
+      "shuffled",
+      1
+    ],
+    [
+      "shuffled",
+      4
+    ],
+    [
+      "handoff",
+      2
+    ],
+    [
+      "fanout",
+      5
+    ],
+    [
+      "fanin",
+      5
+    ],
+    [
+      "ring",
+      4
+    ],
+    [
+      "churn",
+      1
+    ],
+    [
+      "json",
+      1
+    ],
+    [
+      "json",
+      4
+    ],
+    [
+      "index",
+      1
+    ],
+    [
+      "index",
+      4
+    ],
+    [
+      "tree",
+      1
+    ],
+    [
+      "tree",
+      4
+    ],
+    [
+      "messages",
+      2
+    ],
+    [
+      "messages",
+      5
+    ],
+    [
+      "c-hot",
+      1
+    ],
+    [
+      "c-mixed",
+      1
+    ],
+    [
+      "c-resize",
+      1
+    ],
+    [
+      "sqlite",
+      1
+    ],
+    [
+      "burst",
+      1
+    ],
+    [
+      "pinned",
+      1
+    ],
+    [
+      "fragmented",
+      1
+    ],
+    [
+      "large-live",
+      1
+    ],
+    [
+      "idle-workers",
+      64
+    ],
+    [
+      "idle-mixed",
+      16
+    ],
+    [
+      "large-wave",
+      4
+    ]
+  ],
+  "source_sha256": "88aa5d07a21b6bc28f39b037b17c87f57f21aff5044b504f74b1a65c8df8d567",
+  "runner_sha256": "156e8b89a960ea51473826be1feeaf8b64068dbc2e8053b77ec452ed6c9cdd1a",
+  "binary_sha256": {
+    "bomalloc-compare": "3a7c17581c62596f303fdbd00929c967b24dae107f1507ebf7414eac68bf4a66",
+    "c-api": "c8edbe5ac3d26242866421c6d4e33471cbe26ec2f9f4bffbf5b51f64eef470f7",
+    "app-bo": "f40bb0ed9634abc7acf814d3a4398190ad7a554a84a2317d80ed91013d336394",
+    "app-mi": "739e76d8e70168555ec5fda789d2ec6fe303b1d2a3ae35d85de60aa4bbb0c772",
+    "app-je": "6efd0bb1dd9e4c4c41a40340b4b2306ec8f2ef1c6507e7e226ab3fcef8415345",
+    "app-sys": "837bffa29eb815073e0e1d5a259b65378a94cc7c69198b163a2c9340887926d5"
+  },
+  "raw_sha256": "a4d704027c6fa2a73d7f1395343c90bbfb845639a4f696d92f6136a0b1e51c7b"
+}

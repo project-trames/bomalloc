@@ -73,11 +73,13 @@ SQLite, sampled tail latency and memory retention. The [tables](benchmarks/resul
 include every throughput case. Open [the offline chart](benchmarks/results/index.html)
 from a checkout to change the platform and comparison allocator.
 
-On three test environments the four-worker mixed allocation test ran
-at 1.77–2.05× mimalloc throughput and 1.50–1.90× jemalloc throughput.
-Recursive trees were slower than mimalloc on all three. The two Linux
-runs also showed higher p99.9 latency than mimalloc. See the
-[reproduction guide](benchmarks/README.md) for measurement boundaries.
+The [address-space experiment](benchmarks/experiments/address.md)
+spreads a fixed 128 MiB of writable segments across as much as 1 TiB
+on macOS, Linux ARM64, Linux x86-64 and Windows x86-64. A separate
+trial compares sparse writes to single large allocations across the
+four allocators. See the [Linux policy measurements](benchmarks/experiments/mapping.md)
+for the cost of hinting dense runs and [reproduction guide](benchmarks/README.md)
+for the measurement boundaries.
 
 The separate [Trames hosted trial](benchmarks/trames/README.md) installs each
 allocator under the same pinned `trames-memory` code. It covers sparse

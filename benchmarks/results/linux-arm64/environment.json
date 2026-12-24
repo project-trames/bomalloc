@@ -3,7 +3,7 @@
   "label": "Linux ARM64 (Lima, 6 vCPU)",
   "os": "Linux",
   "arch": "aarch64",
-  "started_utc": "2026-12-24T06:15:08.142348+00:00",
+  "started_utc": "2026-12-24T08:54:43.363365+00:00",
   "cpu": "Apple M6, Lima virtual machine",
   "libc": [
     "glibc",
@@ -242,15 +242,15 @@
       4
     ]
   ],
-  "source_sha256": "4cc87fa7df9196d3abd00fcc7e3946cc2479f5b918485f86739a258abdbdc17e",
-  "runner_sha256": "3c2ccfef3b05385824543869cb60b3504a5299717ffa5633d9524fee1bcec90b",
+  "source_sha256": "88aa5d07a21b6bc28f39b037b17c87f57f21aff5044b504f74b1a65c8df8d567",
+  "runner_sha256": "156e8b89a960ea51473826be1feeaf8b64068dbc2e8053b77ec452ed6c9cdd1a",
   "binary_sha256": {
-    "bomalloc-compare": "ebb166b4e17ae387645a2fa3be7232c3d49df8b275d534408cd6fb4e4c86d148",
-    "c-api": "b09f90932b451a480eb5ab0bb04bbc1415b5a41cb4db5b9452f055fd24c2bfa9",
-    "app-bo": "6780e572ce666466d53c5ade09356f3461905e8af3b490204a8a1f4236316719",
-    "app-mi": "cb240fe1a47878ff1502d9dcca85aa934b702842222f3b3ef4e2e400e3c3bf67",
-    "app-je": "b1f38c9d6647aa99b997d846df6ea979ac17dd6423f23483e38cd8e366424a57",
-    "app-sys": "5e838ed3f30825bc45c591d6a86560cc84bcce24a1b6ff36d913b5eac3395b60"
+    "bomalloc-compare": "e64548a78684f5edd54263cdc079cea514bf6d8b5ac5a6ae974fd0ef8b11872c",
+    "c-api": "6709718d8b8b66563bc15482454d6a7bd7842840dcc35316fc1029d7852240be",
+    "app-bo": "214ed5192607c6211bea1f0a07777e635822fefee5e4e073e8b3358502b7f18c",
+    "app-mi": "3a14870d4fb22eb323c2b5d58dd5961fccb004bb863ef811d9b3a04d61ebcb57",
+    "app-je": "c183b4fb5f978be0d65063b05a3e8d0523f1b284d7da287c33f44bdd48c86895",
+    "app-sys": "3d6d75001784456b98ccfcc30397808771a490a418a85e99f69ba39a9243b20f"
   },
-  "raw_sha256": "d676a6572460593e7b07561086cc8bff5d70f68351c97033a22f3b07e1e6d6f0"
+  "raw_sha256": "5edefeece59ed6b300a77411d3fd24a042bc00479fad1036efec6b3dffccc88f"
 }

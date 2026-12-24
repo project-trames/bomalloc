@@ -9,14 +9,11 @@ from statistics import median
 from tempfile import TemporaryDirectory
 
 import run
+from experiments import evidence
 
 HERE = Path(__file__).resolve().parent
 BASE = HERE / "results"
-PLATFORMS = {
-    "darwin-arm64": ("Darwin", "arm64"),
-    "linux-arm64": ("Linux", "aarch64"),
-    "linux-x86_64": ("Linux", "x86_64"),
-}
+PLATFORMS = evidence.PLATFORMS
 PEERS = ("mimalloc", "jemalloc", "System")
 PERCENTILES = ("p50_ns", "p95_ns", "p99_ns", "p999_ns")
 
@@ -121,17 +118,22 @@ def generate(check=False, verify_source=False):
     if verify_source and (meta[0]["source_sha256"] != run.digest()
                           or meta[0]["runner_sha256"] != hashlib.sha256(Path(run.__file__).read_bytes()).hexdigest()):
         raise ValueError("recorded sources or runner differ from this checkout")
-    body = json.dumps(data, separators=(",", ":")).replace("<", r"\u003c")
+    scripts = {}
+    for m, d in zip(meta, data):
+        d.update(evidence.load(d["directory"], m, scripts, verify_source))
+    body = json.dumps(data, separators=(",", ":"), allow_nan=False).replace("<", r"\u003c")
     html = (HERE / "viewer.html.in").read_text().replace("__RECORDINGS__", body)
-    for filename, content in [("tables.md", tables(data)), ("index.html", html)]:
-        path = BASE / filename
+    for path, content in [(BASE / "tables.md", tables(data)), (BASE / "index.html", html),
+                          (evidence.HERE / "address.md", evidence.address_tables(data)),
+                          (evidence.HERE / "mapping.md", evidence.mapping_tables(data))]:
         if check:
             if path.read_text() != content:
                 raise ValueError(f"regenerate {path}")
         else:
             path.write_text(content)
     print(f"Verified {len(data)} environments, {len(run.CASES)} cases and "
-          f"{len(data) * len(run.CASES) * len(run.NAMES) * meta[0]['rounds']} process samples")
+          f"{len(data) * len(run.CASES) * len(run.NAMES) * meta[0]['rounds']} comparison samples"
+          " plus address-space, replication and Linux mapping trials")
 
 
 if __name__ == "__main__":

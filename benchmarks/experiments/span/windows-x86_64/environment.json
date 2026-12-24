@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "revision": "88aa5d07a21b6bc28f39b037b17c87f57f21aff5044b504f74b1a65c8df8d567",
+  "scripts": "48736e7c49ba0230d3890720c10acbb3aa98de1bf7cbe0dce422b756b133bdd4",
+  "rounds": 12,
+  "seed": 409627,
+  "host": "Windows",
+  "arch": "AMD64",
+  "cpu": "AMD EPYC 9V45 96-Core Processor",
+  "cpus": 2,
+  "os_release": "2025Server",
+  "page_bytes": 4096,
+  "rustflags": "",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "started_utc": "2026-12-24T08:56:10.347614+00:00",
+  "binary": "47626af5fc4a083385031fe0494011c2fbf3c64aba8f412bbee8cfd3882f8e83",
+  "raw_sha256": "e39e7647c8f7a98097b27504e1d46bd2899cb6b630af57b9d61ba13222e6fb5e",
+  "ended_utc": "2026-12-24T08:56:34.117933+00:00"
+}

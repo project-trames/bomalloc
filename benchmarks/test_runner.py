@@ -6,7 +6,8 @@ import unittest
 
 import lab
 import run
-from experiments import mapping, span
+from experiments import evidence, mapping, span
+import summary
 
 
 class RunnerTests(unittest.TestCase):
@@ -83,11 +84,24 @@ class RunnerTests(unittest.TestCase):
 
 
 class LabTests(unittest.TestCase):
+    def test_comparison_boundaries_and_worker_counts(self):
+        rows = [{"ratios": [v, 1.0]} for v in [0.95, 0.94, 1.05, 1.06, 1.1]]
+        self.assertEqual(summary.counts(rows, 0), "2 / 2 / 1")
+        self.assertEqual(summary.counts(rows, 1), "0 / 5 / 0")
+
     def test_wide_decline_is_not_a_timing(self):
         row = dict(group="wide", case="16384", bytes=16 << 30, alloc_ns=400, status="declined")
         span.validate(row, "Linux")
         with self.assertRaises(ValueError):
             span.validate(dict(row, cycle_ns=400), "Linux")
+        self.assertEqual(evidence.address([row]), {"ok": 0})
+        timed = dict(row, status="ok", alloc_ns=1000, touch_ns=2000, free_ns=3000,
+                     cycle_ns=6000, read_ns=1200, reads=100,
+                     points={"before": {"rss": 1024}, "full": {"rss": 1024 + 2**20}})
+        self.assertEqual(evidence.address([row, timed]), {
+            "ok": 1, "cycle": 6, "mad": 0, "alloc": 1, "touch": 2,
+            "free": 3, "read": 12, "rss": 1,
+        })
 
     def test_spread_requires_high_bits_and_exact_capacity(self):
         point = dict(rss=65536, footprint=0)
@@ -102,6 +116,17 @@ class LabTests(unittest.TestCase):
         for field in ("span", "object_span", "active_bytes", "checksum", "cycle_ns"):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 span.validate(dict(row, **{field: 1 << 31}), "Linux")
+
+    def test_spread_distinguishes_per_object_and_per_process_units(self):
+        point = {"rss": 2**20}
+        a = dict(group="spread", status="ok", objects=100, reads=1000,
+                 fill_ns=500, free_ns=300, refill_ns=400, cycle_ns=700, read_ns=5000,
+                 alloc_only_ns=100, write_only_ns=200, map_ns=4000,
+                 collect_ns=3000, unmap_ns=1000, points={"before": point, "prepared": point})
+        t = evidence.address([a, dict(a, alloc_only_ns=300)])
+        self.assertEqual((t["cycle"], t["alloc_only"], t["read"], t["alloc_mad"]), (7, 2, 5, 50))
+        self.assertEqual((t["map"], t["collect"], t["unmap"]), (4, 3, 1))
+
     def test_density_does_not_count_every_page_as_a_write(self):
         n = 32 * 63 * 512
         touched = 5 * 63 * 512 + 27 * 63

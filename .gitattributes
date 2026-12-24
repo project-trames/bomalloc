@@ -1,1 +1,3 @@
 * text=auto eol=lf
+# The native Windows trial hashes its raw JSONL bytes including CRLF.
+benchmarks/experiments/span/windows-x86_64/samples.jsonl -text whitespace=cr-at-eol

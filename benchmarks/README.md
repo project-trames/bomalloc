@@ -5,13 +5,15 @@ This separate workspace compares bomalloc, mimalloc 3.7.3, tikv-jemallocator
 allocator. The comparison tools and their native libraries are excluded
 from the allocator's dependency graph.
 
-See the [three-platform comparison](results/README.md) for 5,280 samples,
+See the [four-platform comparison](results/README.md) for 7,040 samples,
 including the [full ratio tables](results/tables.md) and [offline viewer](results/index.html).
 Open the HTML file from your local checkout.
 
-Use the separate [mechanism experiments](lab.md) to investigate C layouts,
-ownership transfer, automatic collection, role changes and mapping reuse.
-Their instrumented binaries never provide performance measurements.
+The [mechanism experiments](experiments/README.md) cover C layouts, ownership
+transfer, automatic collection, role changes and mapping reuse. They also
+include [address spans through 1 TiB and contiguous allocations](experiments/address.md)
+and [Linux huge-page policy](experiments/mapping.md). See the [method](lab.md)
+for all three. Counter builds never provide performance measurements.
 
 The optional [Trames memory trial](trames/README.md) runs seven more
 configurations with a pinned local runtime checkout. It has its own
@@ -30,13 +32,22 @@ python3 benchmarks/run.py target/trial --report-only
 python3 benchmarks/run.py target/focus --cases hot mixed fanout sqlite pinned
 python3 -B benchmarks/test_runner.py
 python3 -B benchmarks/summary.py --check
+python3 -B benchmarks/experiments/check.py
+cargo run --locked --release -p bomalloc --example cache_access
 ```
 
-The summary command audits the three checked-in CSV files, their
-per-platform reports, cross-platform work and generated tables. Add
+The summary command audits the four checked-in CSV files, their
+per-platform reports, cross-platform work, address-space and Linux
+mapping records, and generated tables. The experiments check covers
+the ARM64 lab, return masks and directory scaling. Add
 `--verify-source` when checking the measured source revision to confirm
 the allocator, workload and runner hashes. Run without `--check` to
-regenerate the combined tables and standalone HTML file.
+regenerate the combined tables and standalone HTML file. The cache
+access example measures the same 64-byte allocation, two writes and
+return through a directly held lease, a Rust thread-local lease and
+the hosted allocator. It rotates the order over nine timed rounds
+after one warmup and prints each round's total. This one-process
+diagnostic is separate from the allocator comparison.
 
 Use a fresh output directory. Every case, allocator and repetition gets
 a new process. Each round shuffles the cases with a recorded seed.

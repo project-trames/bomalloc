@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "revision": "88aa5d07a21b6bc28f39b037b17c87f57f21aff5044b504f74b1a65c8df8d567",
+  "scripts": "48736e7c49ba0230d3890720c10acbb3aa98de1bf7cbe0dce422b756b133bdd4",
+  "rounds": 12,
+  "seed": 409627,
+  "host": "Linux",
+  "arch": "aarch64",
+  "cpu": "Apple M6, Lima 6 vCPU",
+  "cpus": 6,
+  "os_release": "7.0.0-44-generic",
+  "page_bytes": 4096,
+  "rustflags": "",
+  "rustc": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)",
+  "started_utc": "2026-12-24T08:56:47.197535+00:00",
+  "overcommit_memory": "0",
+  "overcommit_ratio": "50",
+  "mem_total_kib": 8104396,
+  "binary": "6893ff554039c5c1398234f99a0097628fede59f3e9ddfd1ffefd9dfd5b8bf0f",
+  "raw_sha256": "677d6a07a7f24f68ec5af752525f06a45a76604c3930312ac6a367f2664aaae7",
+  "ended_utc": "2026-12-24T08:57:00.455536+00:00"
+}
