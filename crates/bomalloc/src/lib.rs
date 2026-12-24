@@ -89,6 +89,23 @@ fn raw(block: Option<NonNull<u8>>) -> *mut u8 {
     block.map_or(null_mut(), NonNull::as_ptr)
 }
 
+// A Box or a reference can narrow its pointer's permissions to the old
+// object. A return must be able to access the header, the entire size
+// class (including padding) and the original OS allocation. Recover the
+// provenance exposed by OsSource while this block still pins its mapping.
+// Also expose the returning pointer itself so access within a dropping
+// Box can use that Box's own permission until its destructor returns.
+// SAFETY: ptr names a live allocation of the hosted arena, with no
+// remaining access through the old user pointer.
+#[inline(always)]
+unsafe fn recover(ptr: *mut u8) -> NonNull<u8> {
+    unsafe {
+        NonNull::new_unchecked(std::ptr::with_exposed_provenance_mut(
+            ptr.expose_provenance(),
+        ))
+    }
+}
+
 // SAFETY: each request goes to the same static arena. The source maps OS
 // pages directly and the local cache is inline. No operation unwinds on OOM.
 unsafe impl GlobalAlloc for BoGlobalAllocator {
@@ -105,14 +122,14 @@ unsafe impl GlobalAlloc for BoGlobalAllocator {
     #[inline(always)]
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         // SAFETY: GlobalAlloc requires the original allocation and layout.
-        with_local(|l| unsafe { l.deallocate(NonNull::new_unchecked(ptr), layout) });
+        with_local(|l| unsafe { l.deallocate(recover(ptr), layout) });
     }
 
     #[inline(always)]
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
         // SAFETY: GlobalAlloc transfers the live allocation on success.
         raw(with_local(|l| unsafe {
-            l.try_realloc(NonNull::new_unchecked(ptr), layout, size)
+            l.try_realloc(recover(ptr), layout, size)
         }))
     }
 }

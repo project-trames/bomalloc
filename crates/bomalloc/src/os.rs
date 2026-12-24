@@ -20,7 +20,12 @@ unsafe impl SegmentSource for OsSource {
         if layout.size() == 0 {
             return None;
         }
-        platform::map(layout)
+        let base = platform::map(layout)?;
+        // A global allocator can receive a pointer reborrowed for just
+        // the user's object. Make the full mapping available for recovery
+        // before any pointer to its payload escapes.
+        base.as_ptr().expose_provenance();
+        Some(base)
     }
 
     unsafe fn release(&self, ptr: NonNull<u8>, layout: Layout) {
@@ -29,7 +34,27 @@ unsafe impl SegmentSource for OsSource {
     }
 }
 
-#[cfg(target_vendor = "apple")]
+// Miri cannot call the host mapping APIs. Keep the same allocator,
+// cache and TLS paths and give Miri precise provenance per acquisition.
+#[cfg(miri)]
+mod platform {
+    use super::*;
+    use std::alloc::{GlobalAlloc, System};
+
+    pub(super) fn map(layout: Layout) -> Option<NonNull<u8>> {
+        // SAFETY: the source has already rejected zero-sized allocations.
+        NonNull::new(unsafe { System.alloc(layout) })
+    }
+
+    pub(super) unsafe fn advise(_: NonNull<u8>, _: usize, _: Advice) {}
+
+    pub(super) unsafe fn unmap(ptr: NonNull<u8>, layout: Layout) {
+        // SAFETY: original live allocation returned by System above.
+        unsafe { System.dealloc(ptr.as_ptr(), layout) }
+    }
+}
+
+#[cfg(all(not(miri), target_vendor = "apple"))]
 mod platform {
     use super::*;
 
@@ -95,7 +120,7 @@ mod platform {
     }
 }
 
-#[cfg(all(unix, not(target_vendor = "apple")))]
+#[cfg(all(not(miri), unix, not(target_vendor = "apple")))]
 mod platform {
     use super::*;
     use std::ptr::null_mut;
@@ -172,7 +197,7 @@ mod platform {
     }
 }
 
-#[cfg(windows)]
+#[cfg(all(not(miri), windows))]
 mod platform {
     use super::*;
     use std::ptr::{null, null_mut};

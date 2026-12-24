@@ -193,6 +193,24 @@ requests before OS page rounding. A quota on a core arena backed by a
 cached source counts requests into that source. Use an uncached source
 when the backing limit must include all retained storage.
 
+## Returning borrowed pointers
+
+The core raw interface requires the original pointer returned by the
+arena. Retain that pointer separately while lending a smaller typed view
+to another component. A new pointer derived solely from a reference to
+the payload can have narrower permissions, even at the same address.
+
+A hosted Rust global allocator also has to accept pointers returned by
+`Box`. A one-byte box can become a free-list link wider than one byte.
+A 56-byte object can be followed by a 64-byte object in the same class.
+Each OS acquisition exposes the full mapping's provenance before use.
+On deallocation or resize the adapter also exposes the returning pointer
+and recovers a pointer at that address while the block pins its original
+mapping. This allows access to the old object through its returning
+permission, and to the containing allocation for padding, links and
+metadata. The adapter still requires exclusive ownership of the returned
+allocation and the correct layout. It never probes an arbitrary address.
+
 ## Verification boundaries
 
 `tests/loom.rs` compiles the same `src/protocol.rs` as the allocator with
@@ -208,5 +226,12 @@ For local verification with a nightly toolchain and Miri installed:
 
 ```sh
 cargo test --locked --release --test loom
-MIRIFLAGS=-Zmiri-strict-provenance cargo miri test --locked --test concurrent --test behavior --test reuse --test batch --test advice --test cache --test buffer --test runs --test locality
+checks/miri.sh
 ```
+
+The core tests use strict provenance. The hosted tests use both Stacked
+Borrows and Tree Borrows with Miri's default exposed-provenance support.
+They substitute System for the OS mapping calls and omit OS discard.
+Miri warns that reconstructing a pointer can hide bugs, so those tests
+provide weaker evidence than the strict core tests. The native mapping,
+thread-teardown and C tests run separately.

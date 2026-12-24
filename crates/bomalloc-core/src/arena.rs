@@ -267,7 +267,9 @@ impl<S: SegmentSource> Arena<S> {
     /// # Safety
     ///
     /// Pass the original live pointer and exact layout from this arena.
-    /// The caller must exclusively own the object and never access it again.
+    /// Retain the allocation's original pointer, including its provenance,
+    /// separately from any reference to a shorter user payload. The caller
+    /// must exclusively own the object and never access it again.
     pub unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
         // SAFETY: routing depends only on the original layout.
         unsafe {
