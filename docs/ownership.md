@@ -50,31 +50,37 @@ on flush or drop. An unleased nonempty slice retains its class. A visitor
 may adopt it after observing the release of its lease bit with acquire
 ordering. A matching lease, not a thread ID, identifies a local return.
 
-The normal local publishes a remote free immediately. Both
-`Arena::local_batched()` and the hosted heap keep one private chain of at most
-16 blocks and 16 KiB. A different target, a full batch, a refill, a flush
-or local destruction publishes the chain. A parked caller must flush to
-make a partial batch available to other contexts.
+A normal local publishes a remote return immediately. Both
+`Arena::local_batched()` and the hosted heap can combine returns to one
+word in a private mask. The batch holds at most 16 blocks and 16 KiB.
+A different target word, a full batch, a refill, a flush or local
+destruction publishes the mask. A parked caller must flush to make a
+partial batch available to other contexts.
 
-The inbox is a single 64-bit word containing two 16-bit byte offsets and
-a count. Offset zero is a valid block. An empty inbox is the all-zero
-word. The smallest stride is 16 bytes, so even a full slice has at most
-2048 entries. A remote producer writes the prior head into the last
-block of its private chain and performs a release CAS on the inbox. It never dereferences the old
-head. After a failed CAS it rewrites its own link and retries. The single
-consumer detaches a complete list by acquire exchange. It can splice the
-tail onto its free list and subtract the count without scanning the list.
-The slot base retains the provenance of the same segment allocation. All producers pin
-the same segment through their outstanding blocks. Even if a head address
-returns, the producer only links to the current head within that allocation.
-It never attempts to restore a previously observed successor.
+A slice has one incoming bit per object. The smallest stride is 16 bytes,
+so 32 words cover the largest possible population of 2048 objects.
+The number of words actually examined depends on the current stride.
+Producer words and local state occupy separate cache lines. All 64 slots
+still fit in the original 32 KiB segment header.
 
-An object in flight or in the inbox still counts as outstanding. Only the
-consumer subtracts a published object, after acquiring it. A producer makes
-no access after successful publication. Reclassification requires an unleased
-slice with zero outstanding objects. Before parking, flush the local so a
-different visitor can finish draining later arrivals. A suspended local
-without a flush retains its leases.
+A remote producer divides the offset within the slice by the original
+stride. A release fetch-or publishes the corresponding bit or a private
+group of bits. There is no producer link in the payload and no retry
+loop. This publication is the producer's last access. Only the consumer
+can clear a word with an acquire exchange, subtract the population count
+from the outstanding total and put the mask into local storage. It
+reissues each bit at most once using the original slice base. The cursor
+wraps so a busy first word cannot monopolize refill.
+
+Unpublished returns, including those in private bins, still count as
+outstanding. During retirement the directory visitor exclusively owns
+the unleased slice. No consumer can clear bits or reissue an object.
+Returns can only add distinct bits. An acquire scan that finds fewer
+bits than the outstanding count postpones retirement. Equality proves
+that all remaining producers published their last access, so the visitor
+can clear the words and release the slice. A later visitor observes
+those resets by acquiring the directory guard. A local that parks
+without flushing still retains its leases.
 
 ## Buffered reuse
 
@@ -97,7 +103,7 @@ runs for n between 2 and 16. This is 784 KiB of small blocks plus
 not the number of underlying mappings that can be pinned.
 
 Flushing, dropping, automatic collection and the retry on allocation
-failure publish private lists through the original inbox or page map.
+failure publish private lists through the original return words or page map.
 Read the link before publishing each block. After flush all lists
 start closed again. Other threads cannot reclaim unpublished blocks.
 Ordinary and batched locals compile without these lists.
@@ -149,7 +155,7 @@ regardless of which idle slices were previously discarded.
 An explicit local collects only on request or allocation failure unless
 automatic collection is enabled. A managed local counts the capacity of
 remote small returns and page returns since a refill. The first sweep
-threshold is 8 MiB. It flushes its outgoing chain and visits the arena
+threshold is 8 MiB. It flushes its outgoing mask and visits the arena
 when the heap is at least that large. Subsequent thresholds are the
 larger of 8 MiB and one quarter of charged bytes. This bounds scan
 frequency as live memory grows. The local hot path and other workers'
@@ -214,8 +220,9 @@ allocation and the correct layout. It never probes an arbitrary address.
 ## Verification boundaries
 
 `tests/loom.rs` compiles the same `src/protocol.rs` as the allocator with
-Loom atomics. It explores single and batched producers racing a drain, a reused
-inbox head, final release racing a handoff, concurrent lease drops in the
+Loom atomics. It explores single and batched producers racing a drain, reissuing one
+bit during a racing return, retirement across multiple words, final
+release racing a handoff, concurrent lease drops in the
 same word, page returns sharing a word, a prepend racing removal and
 the final return notification racing a region visitor.
 It uses opaque node identities and tracked cells. It does not simulate a

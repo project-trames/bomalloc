@@ -21,7 +21,8 @@ The hosted allocator uses `Arena::local_buffered()`. This adds bounded
 free lists for size classes and ordinary page runs up to 64 KiB. Per
 thread the lists hold up to 1600 KiB of object capacity. A few objects
 can pin more backing, so flush before parking. `Arena::local_batched()`
-only coalesces remote returns, up to 16 blocks or 16 KiB. Plain
+coalesces remote returns targeting one 64-bit word, up to 16 blocks or
+16 KiB. The release operation leaves the payload untouched. Plain
 `Arena::local()` keeps the smaller lease array and publishes remote
 returns immediately.
 

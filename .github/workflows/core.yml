@@ -40,3 +40,15 @@ jobs:
           cargo clippy --manifest-path benchmarks/Cargo.toml --release --locked --all-targets -- -D warnings
           python3 -B benchmarks/test_runner.py
           python3 benchmarks/run.py target/compare-smoke --rounds 1 --scale 1
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise hosted allocation and thread teardown on Windows
+        run: |
+          cargo test --locked --release -p bomalloc --tests
+          cargo build --locked --release -p bomalloc-ffi

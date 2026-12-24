@@ -5,7 +5,7 @@ use core::cell::UnsafeCell;
 use core::ptr::NonNull;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
 
-use crate::class::Class;
+use crate::class::{Class, MIN};
 use crate::pages::{Map, Returns};
 use crate::protocol;
 use crate::slot::Slot;
@@ -84,15 +84,17 @@ unsafe fn slot_of(block: *mut u8) -> *mut Slot {
 }
 
 // SAFETY: block is a live, exclusively owned small allocation.
-pub(crate) unsafe fn return_small(block: *mut u8) {
-    unsafe { Slot::publish(slot_of(block), block, block, 1) };
+pub(crate) unsafe fn return_small(block: *mut u8, stride: usize) {
+    // SAFETY: an outstanding block pins both the slot and its stride.
+    let (word, mask) = unsafe { Slot::target(slot_of(block), block, stride) };
+    protocol::publish_returns(unsafe { &*word }, mask);
 }
 
-// This private chain never crosses a slice. Until its publication each
-// block is still outstanding, so the segment and the class are pinned.
+// A batch holds one mask for at most 16 objects within one group of 64.
+// A nonempty mask pins the target word until the final release operation.
 pub(crate) struct Pending {
-    first: *mut u8,
-    last: *mut u8,
+    word: *const AtomicU64,
+    mask: u64,
     len: u16,
     enabled: bool,
 }
@@ -100,8 +102,8 @@ pub(crate) struct Pending {
 impl Pending {
     pub const fn new(enabled: bool) -> Self {
         Self {
-            first: core::ptr::null_mut(),
-            last: core::ptr::null_mut(),
+            word: core::ptr::null(),
+            mask: 0,
             len: 0,
             enabled,
         }
@@ -110,17 +112,16 @@ impl Pending {
     // SAFETY: block is a unique outstanding allocation of this class.
     #[inline]
     pub unsafe fn push(&mut self, block: *mut u8, class: Class) {
+        // SAFETY: the original layout determines the active stride.
+        let (word, mask) = unsafe { Slot::target(slot_of(block), block, class.stride) };
         if !self.enabled {
-            return unsafe { return_small(block) };
+            return protocol::publish_returns(unsafe { &*word }, mask);
         }
-        if self.len != 0 && (self.first.addr() ^ block.addr()) < SLICE_SIZE {
-            // SAFETY: both blocks are privately owned and from the same slice.
-            unsafe { block.cast::<*mut u8>().write(self.first) };
-        } else {
+        if self.word != word {
             self.flush();
-            self.last = block;
+            self.word = word;
         }
-        self.first = block;
+        self.mask |= mask;
         self.len += 1;
         if self.len == 16 || (self.len as usize + 1) * class.stride > 16 * 1024 {
             self.flush();
@@ -129,12 +130,12 @@ impl Pending {
 
     #[inline]
     pub fn flush(&mut self) {
-        if self.len != 0 {
-            let n = core::mem::take(&mut self.len);
-            // SAFETY: the private chain owns all n blocks. The tail link
-            // will be initialized by publish. Neither pointer is used
-            // again until replaced on the first push into an empty batch.
-            unsafe { Slot::publish(slot_of(self.first), self.first, self.last, n) };
+        if self.mask != 0 {
+            self.len = 0;
+            let mask = core::mem::take(&mut self.mask);
+            let word = core::mem::replace(&mut self.word, core::ptr::null());
+            // SAFETY: every unpublished block pins this exact slot.
+            protocol::publish_returns(unsafe { &*word }, mask);
         }
     }
 }
@@ -151,7 +152,8 @@ impl Drop for Pending {
 pub(crate) struct Bin {
     first: *mut u8,
     room: u8,
-    pages: u8,
+    // Capacity in MIN-byte units. Also sufficient to route a flush.
+    units: u16,
 }
 
 impl Bin {
@@ -159,14 +161,14 @@ impl Bin {
         Self {
             first: core::ptr::null_mut(),
             room: 0,
-            pages: 0,
+            units: 0,
         }
     }
 
     #[inline(always)]
-    pub fn take(&mut self, pages: u8, limit: u8, locality: Option<u32>) -> Option<NonNull<u8>> {
+    pub fn take(&mut self, units: u16, limit: u8, locality: Option<u32>) -> Option<NonNull<u8>> {
         if let Some(ptr) = NonNull::new(self.first) {
-            debug_assert_eq!(pages, self.pages);
+            debug_assert_eq!(units, self.units);
             // SAFETY: put initialized the link. We own every cached block.
             self.first = unsafe { ptr.cast::<*mut u8>().read() };
             self.room += 1;
@@ -175,7 +177,7 @@ impl Bin {
             // Tagged contexts use their leases and batches directly. This
             // avoids checking a segment tag on every buffered return.
             self.room = if locality.is_none() { limit } else { 0 };
-            self.pages = pages;
+            self.units = units;
             None
         }
     }
@@ -198,10 +200,11 @@ impl Bin {
             // SAFETY: read the private link before publication. Only the
             // matching small class or page length can have entered here.
             self.first = unsafe { ptr.cast::<*mut u8>().read() };
-            if self.pages == 0 {
-                unsafe { return_small(ptr.as_ptr()) };
+            let size = self.units as usize * MIN;
+            if size <= PAGE_SIZE {
+                unsafe { return_small(ptr.as_ptr(), size) };
             } else {
-                unsafe { return_pages(ptr.as_ptr(), self.pages as usize) };
+                unsafe { return_pages(ptr.as_ptr(), size / PAGE_SIZE) };
             }
         }
         self.room = 0;
@@ -301,13 +304,12 @@ impl Visit {
             released &= released - 1;
             let slot = &header.slots[idx];
             // SAFETY: no outstanding lease; a new lease requires this visitor.
-            unsafe { slot.drain() };
-            let state = unsafe { &*slot.state() };
-            if state.idle() {
+            if wanted.is_some_and(|class| unsafe { slot.adopt(class) }) {
+                return Some(idx);
+            }
+            if unsafe { slot.retire() } {
                 area.slabs &= !(1 << idx);
                 area.map.release_slice(idx);
-            } else if wanted.is_some_and(|class| state.fits(class)) {
-                return Some(idx);
             }
         }
         None

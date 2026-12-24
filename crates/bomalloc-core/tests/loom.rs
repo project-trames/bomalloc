@@ -1,5 +1,5 @@
 //! Exercise the same atomic transitions used in the library. Pointers here
-//! are opaque identities. Loom cells track the payload and link accesses.
+//! are opaque identities. Loom cells track the payload accesses.
 #![cfg(not(miri))]
 
 use loom::cell::UnsafeCell;
@@ -13,56 +13,50 @@ use std::ptr::{null_mut, without_provenance_mut as id};
 mod protocol;
 
 struct Inbox {
-    head: AtomicU64,
-    links: [UnsafeCell<usize>; 4],
+    returns: AtomicU64,
+    payload: [UnsafeCell<usize>; 4],
 }
 
 impl Inbox {
+    fn new() -> Self {
+        Self {
+            returns: AtomicU64::new(0),
+            payload: std::array::from_fn(|_| UnsafeCell::new(0)),
+        }
+    }
+
     fn publish(&self, index: usize) {
         self.publish_range(index, index);
     }
 
     fn publish_range(&self, index: usize, last: usize) {
-        for (i, link) in self.links.iter().enumerate().take(last).skip(index) {
-            link.with_mut(|p| unsafe { *p = i + 2 });
+        let mut bits = 0;
+        for (i, payload) in self.payload.iter().enumerate().take(last + 1).skip(index) {
+            payload.with_mut(|p| unsafe { *p = i + 1 });
+            bits |= 1 << i;
         }
-        let item = protocol::Chain {
-            first: index as u16,
-            last: last as u16,
-            count: (last - index + 1) as u16,
-        };
-        protocol::send(&self.head, item, |previous| {
-            self.links[last].with_mut(|p| unsafe { *p = previous.map_or(0, |v| v as usize + 1) });
-        });
+        protocol::publish_returns(&self.returns, bits);
     }
 
     fn drain(&self, consumed: &mut u8) {
-        let Some(chain) = protocol::receive(&self.head) else {
-            return;
-        };
-        let mut head = chain.first as usize + 1;
-        let mut count = 0;
-        let mut last = None;
-        while head != 0 {
-            let index = head - 1;
-            last = Some(index as u16);
-            count += 1;
-            assert_eq!(*consumed & (1 << index), 0);
-            *consumed |= 1 << index;
-            head = self.links[index].with(|p| unsafe { *p });
+        let bits = protocol::take_returns(&self.returns) as u8;
+        assert_eq!(bits & *consumed, 0);
+        for (i, payload) in self.payload.iter().enumerate() {
+            if bits & (1 << i) != 0 {
+                payload.with_mut(|p| unsafe {
+                    assert_eq!(*p, i + 1);
+                    *p = 0;
+                });
+            }
         }
-        assert_eq!(last, Some(chain.last));
-        assert_eq!(count, chain.count);
+        *consumed |= bits;
     }
 }
 
 #[test]
-fn two_producers_and_consumer_never_lose_or_duplicate_links() {
+fn two_producers_and_consumer_never_lose_or_duplicate_bits() {
     loom::model(|| {
-        let inbox = Arc::new(Inbox {
-            head: AtomicU64::new(0),
-            links: std::array::from_fn(|_| UnsafeCell::new(9)),
-        });
+        let inbox = Arc::new(Inbox::new());
         let a = inbox.clone();
         let b = inbox.clone();
         let one = thread::spawn(move || a.publish(0));
@@ -81,10 +75,7 @@ fn lease_handoff_and_final_return_gate_retirement() {
     loom::model(|| {
         let leases = Arc::new(AtomicU64::new(0));
         protocol::claim(&leases, 1);
-        let inbox = Arc::new(Inbox {
-            head: AtomicU64::new(0),
-            links: std::array::from_fn(|_| UnsafeCell::new(9)),
-        });
+        let inbox = Arc::new(Inbox::new());
         let count = Arc::new(UnsafeCell::new(0_u8));
         let old_count = count.clone();
         let owner = leases.clone();
@@ -122,7 +113,7 @@ fn shared_word_returns_order_their_payloads() {
             let pages = data.clone();
             thread::spawn(move || {
                 pages[i].with_mut(|p| unsafe { *p = 7 });
-                protocol::return_pages(&word, 1 << i);
+                protocol::publish_returns(&word, 1 << i);
             })
         };
         let a = publish(0);
@@ -163,20 +154,17 @@ fn prepend_and_unlink_keep_predecessor_reachable_exactly_once() {
 }
 
 #[test]
-fn returning_the_same_head_address_preserves_a_racing_push() {
+fn reissuing_a_block_preserves_a_racing_return() {
     loom::model(|| {
-        let inbox = Arc::new(Inbox {
-            head: AtomicU64::new(0),
-            links: std::array::from_fn(|_| UnsafeCell::new(9)),
-        });
+        let inbox = Arc::new(Inbox::new());
         inbox.publish(0);
         let remote = inbox.clone();
         let thread = thread::spawn(move || remote.publish(1));
         let mut first = 0;
         inbox.drain(&mut first);
         assert_ne!(first & 1, 0);
-        // Reallocate and release block zero. A delayed producer might
-        // still compare against exactly this address.
+        // Reissue block zero while the other producer can still return
+        // a different bit in this word.
         inbox.publish(0);
         thread.join().unwrap();
         let mut second = 0;
@@ -215,12 +203,9 @@ fn dropping_distinct_leases_publishes_both_consumer_states() {
 }
 
 #[test]
-fn two_private_chains_splice_without_losing_the_tail() {
+fn private_masks_publish_as_complete_groups() {
     loom::model(|| {
-        let inbox = Arc::new(Inbox {
-            head: AtomicU64::new(0),
-            links: std::array::from_fn(|_| UnsafeCell::new(9)),
-        });
+        let inbox = Arc::new(Inbox::new());
         let a = inbox.clone();
         let b = inbox.clone();
         let one = thread::spawn(move || a.publish_range(0, 1));
@@ -255,7 +240,7 @@ impl Retirement {
     }
 
     fn release(&self, bit: u64) {
-        protocol::return_pages(&self.pending, bit);
+        protocol::publish_returns(&self.pending, bit);
         if protocol::request_reap(&self.state) {
             self.finish();
         }
@@ -282,5 +267,42 @@ fn final_region_returns_cannot_strand_a_deferred_retirement() {
         assert_eq!(protocol::take_returns(&state.pending), 0);
         assert_eq!(state.consumed.with(|p| unsafe { *p }), 3);
         state.finish();
+    });
+}
+
+#[test]
+fn retirement_acquires_every_word_before_resetting_a_slice() {
+    loom::model(|| {
+        let words = Arc::new([AtomicU64::new(0), AtomicU64::new(0)]);
+        let data = Arc::new([UnsafeCell::new(0), UnsafeCell::new(0)]);
+        let send = |i: usize| {
+            let words = words.clone();
+            let data = data.clone();
+            thread::spawn(move || {
+                data[i].with_mut(|p| unsafe { *p = i + 7 });
+                protocol::publish_returns(&words[i], 3 << (i * 62));
+            })
+        };
+        let a = send(0);
+        let b = send(1);
+        let early = protocol::retire_returns(&*words, 4);
+        let reuse = || {
+            for (i, w) in words.iter().enumerate() {
+                assert_eq!(w.load(Acquire), 0);
+                data[i].with_mut(|p| unsafe {
+                    assert_eq!(*p, i + 7);
+                    *p = 0;
+                });
+            }
+        };
+        if early {
+            reuse();
+        }
+        a.join().unwrap();
+        b.join().unwrap();
+        if !early {
+            assert!(protocol::retire_returns(&*words, 4));
+            reuse();
+        }
     });
 }

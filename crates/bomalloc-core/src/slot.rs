@@ -5,14 +5,17 @@ use core::ptr::{self, null_mut};
 use core::sync::atomic::AtomicU64;
 
 use crate::SLICE_SIZE;
-use crate::class::Class;
+use crate::class::{Class, MIN};
+
+const WORDS: usize = SLICE_SIZE / MIN / 64;
+const _: () = assert!(SLICE_SIZE % (MIN * 64) == 0);
 
 // Keep the producer inbox off the consumer's write-intensive line,
 // including on CPUs with 128-byte cache lines. All slots still fit
 // entirely inside the existing 32 KiB segment header.
 #[repr(C)]
 pub(crate) struct Slot {
-    incoming: AtomicU64,
+    incoming: [AtomicU64; WORDS],
     state: UnsafeCell<State>,
 }
 
@@ -22,21 +25,29 @@ pub(crate) struct State {
     base: *mut u8,
     bump: *mut u8,
     free: *mut u8,
+    ready: u64,
+    offset: usize,
+    cursor: usize,
+    words: usize,
     fresh: u16,
     // Objects in transit and on incoming are still outstanding. Only the
-    // consumer subtracts them, after taking the list with Acquire.
+    // consumer subtracts them, after acquiring their return bits.
     outstanding: u16,
 }
 
 impl Slot {
     pub const fn new() -> Self {
         Self {
-            incoming: AtomicU64::new(0),
+            incoming: [const { AtomicU64::new(0) }; WORDS],
             state: UnsafeCell::new(State {
                 class: 0,
                 base: null_mut(),
                 bump: null_mut(),
                 free: null_mut(),
+                ready: 0,
+                offset: 0,
+                cursor: 0,
+                words: 0,
                 fresh: 0,
                 outstanding: 0,
             }),
@@ -49,44 +60,61 @@ impl Slot {
         self.state.get()
     }
 
-    // SAFETY: the caller owns this nonempty chain of outstanding blocks
-    // from one slot. The tail link can be uninitialized. A successful
-    // CAS is the last access to the slot or any of the blocks.
-    pub unsafe fn publish(slot: *const Self, block: *mut u8, tail: *mut u8, count: u16) {
-        // SAFETY: the block keeps the entire segment live through publication.
-        let head = unsafe { &(*slot).incoming };
-        let offset = (block.addr() % SLICE_SIZE) as u16;
-        let chain = protocol::Chain {
-            first: offset,
-            last: (tail.addr() % SLICE_SIZE) as u16,
-            count,
-        };
-        protocol::send(head, chain, |prior| {
-            // SAFETY: every class fits and aligns a pointer. Compute the
-            // link from this same allocation, without following the old head.
-            let next = prior.map_or(null_mut(), |n| {
-                block.map_addr(|a| (a & !(SLICE_SIZE - 1)) + n as usize)
-            });
-            unsafe { tail.cast::<*mut u8>().write(next) };
-        });
+    // SAFETY: block is a live object at an exact multiple of its stride.
+    pub unsafe fn target(
+        slot: *const Self,
+        block: *mut u8,
+        stride: usize,
+    ) -> (*const AtomicU64, u64) {
+        // SAFETY: every stride is at least MIN. The quotient is the
+        // exact object index, including for non-power-of-two strides.
+        let index = (block.addr() % SLICE_SIZE) / stride;
+        (
+            unsafe { &raw const (*slot).incoming[index / 64] },
+            1 << (index % 64),
+        )
     }
 
-    // SAFETY: caller holds exclusive access to the consumer state.
+    // SAFETY: caller is the sole consumer. Move at most one word to its
+    // private bitmap. The base carries the allocation's original provenance.
     pub unsafe fn drain(&self) {
-        let Some(chain) = protocol::receive(&self.incoming) else {
-            return;
-        };
-        // SAFETY: the acquire exchange transfers every published node and
-        // the count. Both offsets name blocks in this same active slice.
-        unsafe {
-            let state = &mut *self.state.get();
-            let tail = state.base.add(chain.last as usize);
-            if !state.free.is_null() {
-                tail.cast::<*mut u8>().write(state.free);
+        let state = unsafe { &mut *self.state.get() };
+        debug_assert_eq!(state.ready, 0);
+        for _ in 0..state.words {
+            let idx = state.cursor;
+            state.cursor = if idx + 1 == state.words { 0 } else { idx + 1 };
+            let ready = protocol::take_returns(&self.incoming[idx]);
+            if ready != 0 {
+                state.ready = ready;
+                state.offset = idx * 64;
+                state.outstanding -= ready.count_ones() as u16;
+                return;
             }
-            state.free = state.base.add(chain.first as usize);
-            state.outstanding -= chain.count;
         }
+    }
+
+    // SAFETY: a directory visitor exclusively owns the unleased state.
+    // Prefer returned blocks to new capacity when adopting a slice.
+    pub unsafe fn adopt(&self, class: Class) -> bool {
+        let state = self.state.get();
+        if unsafe { (*state).class } != class.index {
+            return false;
+        }
+        if unsafe { (*state).ready == 0 && (*state).outstanding != 0 } {
+            unsafe { self.drain() };
+        }
+        let state = unsafe { &*state };
+        !state.free.is_null() || state.fresh != 0 || state.ready != 0
+    }
+
+    // SAFETY: no new lease can be granted until the visitor finishes.
+    pub unsafe fn retire(&self) -> bool {
+        let state = unsafe { &mut *self.state.get() };
+        if !protocol::retire_returns(&self.incoming[..state.words], state.outstanding) {
+            return false;
+        }
+        state.outstanding = 0;
+        true
     }
 }
 
@@ -96,6 +124,9 @@ impl State {
     pub unsafe fn start(&mut self, class: Class, base: *mut u8) {
         debug_assert!(self.idle());
         self.class = class.index;
+        self.cursor = 0;
+        self.ready = 0;
+        self.words = (SLICE_SIZE / class.stride).div_ceil(64);
         self.base = base;
         self.bump = base;
         self.free = null_mut();
@@ -106,10 +137,6 @@ impl State {
         self.outstanding == 0
     }
 
-    pub fn fits(&self, class: Class) -> bool {
-        self.class == class.index && (!self.free.is_null() || self.fresh != 0)
-    }
-
     #[inline]
     pub fn take(&mut self, class: Class) -> *mut u8 {
         debug_assert_eq!(self.class, class.index);
@@ -118,6 +145,12 @@ impl State {
             // SAFETY: put initialized this link and the consumer owns it.
             self.free = unsafe { block.cast::<*mut u8>().read() };
             block
+        } else if self.ready != 0 {
+            let index = self.offset + self.ready.trailing_zeros() as usize;
+            self.ready &= self.ready - 1;
+            // SAFETY: only releases of complete live objects can set
+            // these bits. The current lease fixes the stride.
+            unsafe { self.base.add(index * class.stride) }
         } else if self.fresh != 0 {
             let block = self.bump;
             self.fresh -= 1;

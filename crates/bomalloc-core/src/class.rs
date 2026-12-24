@@ -3,7 +3,7 @@ use core::alloc::Layout;
 
 use crate::{PAGE_SIZE, SEGMENT_SIZE, SLICE_SIZE};
 
-const MIN: usize = 16;
+pub(crate) const MIN: usize = 16;
 const LINEAR: usize = 8;
 const FIRST: usize = MIN * LINEAR;
 pub(crate) const CLASSES: usize = LINEAR * (1 + (PAGE_SIZE / FIRST).ilog2() as usize);

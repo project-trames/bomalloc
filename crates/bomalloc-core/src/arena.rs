@@ -3,7 +3,7 @@ use core::ptr::NonNull;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::SEGMENT_SIZE;
-use crate::class::{CLASSES, Class, Route, route};
+use crate::class::{CLASSES, Class, MIN, Route, route};
 use crate::directory::Directory;
 use crate::segment::{self, AdviceList, Lease, Visit};
 
@@ -104,8 +104,8 @@ impl<S: SegmentSource> Arena<S> {
         self.new_local(false)
     }
 
-    /// Keep one private chain for consecutive remote returns to a single
-    /// slice. Limited to 16 objects or 16 KiB. Flush before parking so
+    /// Keep one private mask for consecutive remote returns to the same
+    /// word of a slice. Limited to 16 objects or 16 KiB. Flush before parking so
     /// other contexts can reuse them. A plain local publishes immediately.
     pub const fn local_batched(&self) -> Local<'_, S> {
         self.new_local(true)
@@ -274,7 +274,7 @@ impl<S: SegmentSource> Arena<S> {
         // SAFETY: routing depends only on the original layout.
         unsafe {
             match route(layout) {
-                Route::Small(_) => segment::return_small(ptr.as_ptr()),
+                Route::Small(class) => segment::return_small(ptr.as_ptr(), class.stride),
                 Route::Pages { count, .. } => segment::return_pages(ptr.as_ptr(), count),
                 Route::Direct => self.release(ptr, layout),
             }
@@ -309,6 +309,7 @@ const MAX_PAGES: usize = 16;
 // most PAGE_SIZE always uses a small class. Higher alignments bypass bins.
 const BINS: usize = CLASSES + MAX_PAGES - 1;
 const _: () = assert!(MAX_PAGES <= BIN_DEPTH && BIN_DEPTH <= u8::MAX as usize);
+const _: () = assert!(MAX_PAGES * crate::PAGE_SIZE / MIN <= u16::MAX as usize);
 
 /// Context with a fixed set of private return bins. Construct one with
 /// [`Arena::local_buffered`]. Plain locals omit this storage entirely.
@@ -387,9 +388,11 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
         match route(layout) {
             Route::Small(class) => {
                 if N != 0 {
-                    if let Some(ptr) =
-                        self.bins[class.index].take(0, BIN_DEPTH as u8, self.locality)
-                    {
+                    if let Some(ptr) = self.bins[class.index].take(
+                        (class.stride / MIN) as u16,
+                        BIN_DEPTH as u8,
+                        self.locality,
+                    ) {
                         return Some(ptr);
                     }
                     return self.refill_small(class, layout);
@@ -398,7 +401,7 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
             }
             Route::Pages { count, align: 1 } if N != 0 && count <= MAX_PAGES => {
                 if let Some(ptr) = self.bins[CLASSES + count - 2].take(
-                    count as u8,
+                    (count * (crate::PAGE_SIZE / MIN)) as u16,
                     (BIN_DEPTH / count) as u8,
                     self.locality,
                 ) {

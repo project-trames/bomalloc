@@ -41,7 +41,7 @@ impl Returns {
 
     pub fn publish(&self, start: usize, count: usize) {
         parts(start, count, |word, bits| {
-            protocol::return_pages(&self.0[word], bits);
+            protocol::publish_returns(&self.0[word], bits);
         });
     }
 }
