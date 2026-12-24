@@ -64,4 +64,22 @@ jobs:
       - name: Exercise hosted allocation and thread teardown on Windows
         run: |
           cargo test --locked --release -p bomalloc --tests
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo build --locked --release -p bomalloc-ffi
+      - name: Compare explicit and thread-local cache access with MSVC and MinGW
+        shell: pwsh
+        run: |
+          rustup target add x86_64-pc-windows-gnu
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:PATH = "C:\msys64\mingw64\bin;$env:PATH"
+          foreach ($target in "x86_64-pc-windows-msvc", "x86_64-pc-windows-gnu") {
+            rustc --version
+            Write-Host "Cache access on $target"
+            cargo rustc -p bomalloc --example cache_access --target $target --release --locked -- --emit=link,asm
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            & "target/$target/release/examples/cache_access.exe"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            Get-ChildItem "target/$target/release" -Filter 'cache_access*.s' -Recurse |
+              Select-String -Pattern 'emutls|_tls_index|TlsGetValue|gs:88|INTERNAL_VAL.*tls' |
+              ForEach-Object { $_.Line.Trim() } | Sort-Object -Unique | Select-Object -First 16
+          }
