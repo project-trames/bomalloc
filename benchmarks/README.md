@@ -7,7 +7,10 @@ from the allocator's dependency graph.
 
 See the [four-platform comparison](results/README.md) for 7,040 samples,
 including the [full ratio tables](results/tables.md) and [offline viewer](results/index.html).
-Open the HTML file from your local checkout.
+Open the HTML file from your local checkout. The separate
+[six-allocator tables](results/extended.md) add snmalloc and rpmalloc
+on macOS and Linux ARM64. Select a platform marked 六家对照 in the viewer.
+The [extended results](results/six.md) explain the differences.
 
 The [mechanism experiments](experiments/README.md) cover C layouts, ownership
 transfer, automatic collection, role changes and mapping reuse. They also
@@ -27,6 +30,7 @@ toolchains. The Windows job uses native Python, Rust for
 `x86_64-pc-windows-gnu` and MinGW GCC. See the workflow for build paths.
 
 ```sh
+python3 benchmarks/run.py target/six --extended --rounds 6 --scale 4
 python3 benchmarks/run.py target/trial --rounds 8 --scale 4
 python3 benchmarks/run.py target/trial --report-only
 python3 benchmarks/run.py target/focus --cases hot mixed fanout sqlite pinned
@@ -36,7 +40,35 @@ python3 -B benchmarks/experiments/check.py
 cargo run --locked --release -p bomalloc --example cache_access
 ```
 
-The summary command audits the four primary CSV files and the earlier
+### Optional six-way comparison
+
+Use `--extended` with a C++20 compiler, curl and tar. The runner fetches the
+[snmalloc 0.7.6](https://github.com/microsoft/snmalloc/releases/tag/0.7.6)
+and [rpmalloc 2.0.1](https://github.com/mjansson/rpmalloc/releases/tag/2.0.1)
+source archives from codeload, checks pinned SHA-256 digests before
+extraction and builds the upstream code with the same release profile.
+For offline use, put the codeload archives in `benchmarks/target/archives/`
+as `snmalloc-0.7.6.tar.gz` and `rpmalloc-2.0.1.tar.gz` (or under
+`$BOMALLOC_BENCH_TARGET/archives`). The default four-way build needs
+neither archive. Six rounds give one full rotation. The same `--cases`
+and `--report-only` options work with either matrix.
+
+snmalloc uses its upstream sized Rust shim and separately prefixed C
+symbols. rpmalloc uses its named API with overrides disabled, native lazy
+initialization and thread-exit callbacks. Ordinary Rust requests up to
+16-byte alignment use rpmalloc's normal path. Larger alignments use the
+aligned API. Every application binary installs one global allocator.
+The memory trim step calls snmalloc's `cleanup_unused()` on returned
+allocators. rpmalloc's `rpmalloc_thread_collect()` is empty in this release.
+Use the pre-trim full, freed and idle samples to compare retention.
+
+### Report checks
+
+Use `python3 -B benchmarks/summary.py --check --verify-extended` to
+compare the six-way results with the current checkout. The original
+four-way recordings have their own source revision.
+
+The summary command audits the two six-way CSV files, four primary CSV files and the earlier
 macOS pass, their per-platform reports, cross-platform work, address-space
 and Linux mapping records, and generated tables. The experiments check covers
 the ARM64 lab, return masks and directory scaling. Add
@@ -51,7 +83,7 @@ diagnostic is separate from the allocator comparison.
 
 Use a fresh output directory. Every case, allocator and repetition gets
 a new process. Each round shuffles the cases with a recorded seed.
-Within each four-round block, a randomized permutation rotates so each
+Within each block of four rounds (six with `--extended`), a randomized permutation rotates so each
 allocator runs in every position once for each case. The runner removes
 allocator configuration and preload variables, builds release binaries
 from the lockfile and records compiler, CPU count, OS release, page size,
@@ -104,7 +136,7 @@ batches or thread caches to drain before stopping the clock.
 
 ## Whole-program Rust applications
 
-Each of four binaries installs its own `#[global_allocator]` for the entire
+Each application binary installs its own `#[global_allocator]` for the entire
 process. They share [one implementation](src/lib.rs). Input generation
 and worker startup are outside the measured interval. Internal allocations
 by containers, parsing, formatting and message queues use the selected
@@ -120,7 +152,8 @@ allocator. These are generated inputs, independent of Trames.
 ## C interfaces and SQLite
 
 [The native driver](src/bin/c-api.rs) calls bo_*, mi_*, the prefixed
-jemalloc functions and the system malloc family. All four use the same
+jemalloc functions and the system malloc family. The extended run also
+calls sn_* and rp* functions. All implementations use the same
 function-pointer adapters. C allocation timings include the private
 prefix used by bomalloc. These tests do not interpose on the host libc.
 

@@ -1,4 +1,6 @@
 //! Identical SQLite adapters and SQL used by the comparison and trace capture.
+#[cfg(feature = "extended")]
+use bomalloc_compare::peers;
 use bomalloc_ffi as bo;
 use libsqlite3_sys as sql;
 use mimalloc::sys as mi;
@@ -75,6 +77,20 @@ pub fn methods(name: &str) -> sql::sqlite3_mem_methods {
             mi::mi_usable_size
         ),
         "je" => methods!(je::malloc, je::free, je::realloc, je::malloc_usable_size),
+        #[cfg(feature = "extended")]
+        "sn" => methods!(
+            peers::sn_malloc,
+            peers::sn_free,
+            peers::sn_realloc,
+            peers::sn_malloc_usable_size
+        ),
+        #[cfg(feature = "extended")]
+        "rp" => methods!(
+            peers::rpmalloc,
+            peers::rpfree,
+            peers::rprealloc,
+            peers::rpmalloc_usable_size
+        ),
         "sys" => methods!(libc::malloc, libc::free, libc::realloc, system_size),
         _ => panic!("unknown allocator"),
     }

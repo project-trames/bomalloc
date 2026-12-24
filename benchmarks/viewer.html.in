@@ -32,7 +32,7 @@ footer{font-size:13px;margin-top:16px;line-height:1.9;color:var(--mid)}[hidden]{
   <p id="intro"></p>
   <div class="tools">
     <label>运行环境<select id="platform"></select></label>
-    <label>对照分配器<select id="peer"><option value="0">mimalloc</option><option value="1">jemalloc</option><option value="2">System</option></select></label>
+    <label>对照分配器<select id="peer"></select></label>
     <label hidden>对象大小<select id="stride"><option value="all">全部大小</option><option value="64">64 B</option><option value="4096">4 KiB</option><option value="131072">128 KiB</option><option value="1048576">1 MiB</option></select></label>
     <label hidden>采样批次<select id="batch"><option value="spread">首测 · 12 轮</option><option value="repeat">复测 · 24 轮</option></select></label>
     <label hidden>对照方式<select id="wideMode"><option value="wide">四个分配器</option><option value="policy">Arena 映射策略</option></select></label>
@@ -73,7 +73,7 @@ footer{font-size:13px;margin-top:16px;line-height:1.9;color:var(--mid)}[hidden]{
 "use strict";
 const data = JSON.parse(document.getElementById("data").textContent);
 const el = id => document.getElementById(id);
-const names = ["mimalloc","jemalloc","System"];
+const originalPeers = ["mimalloc","jemalloc","System"];
 const buttons = document.querySelectorAll("button[data-view]");
 const readView = () => Array.from(buttons, b=>b.dataset.view).find(v=>v===location.hash.slice(1)) || "speed";
 let view = readView();
@@ -180,12 +180,23 @@ function draw(){
   const spread=view==="spread", wide=view==="wide", density=view==="density";
   const experiment=spread||wide||density;
   const platform=el("platform");
+  // Mapping trials belong to the earlier four-way recordings only.
+  const active=data[Number(platform.value)];
+  if(experiment && active.peers){
+    platform.value=String(data.findIndex(d=>"extended-"+d.directory===active.directory));
+  }
   if(density && !data[Number(platform.value)].density) {
     const arm=data[Number(platform.value)].directory.endsWith("arm64");
     platform.value=String(data.findIndex(d=>d.density && arm===d.directory.endsWith("arm64")));
   }
-  Array.from(platform.options).forEach((o,i)=>o.disabled=density&&!data[i].density);
-  const d=data[Number(el("platform").value)],p=Number(el("peer").value),other=names[p];
+  Array.from(platform.options).forEach((o,i)=>o.disabled=(density&&!data[i].density)||(experiment&&!!data[i].peers));
+  const d=data[Number(platform.value)], peers=d.peers||originalPeers, peer=el("peer");
+  if(peer.options.length!==peers.length){
+    const last=peer.value;
+    peer.replaceChildren(...peers.map(name=>new Option(name,name)));
+    peer.value=peers.includes(last)?last:peers[0];
+  }
+  const other=peer.value,p=peers.indexOf(other);
   const speed=view==="speed", mem=view==="memory", hasFootprint=!!d.memory[0].footprint;
   const batch=spread&&d.repeat?el("batch").value:"spread";
   const policy=wide && d.policy && el("wideMode").value==="policy";
@@ -194,12 +205,13 @@ function draw(){
   const folder=(experiment?"../experiments/"+suite+"/":"")+d.directory+"/";
   const context=spread?"128 MiB 工作集  ·  64 个段":density?"Linux 透明大页":
     wide?(policy?"Linux 映射策略":"4 个分配器")+"  ·  128 次写入":
-    (d.times.length+d.latency.length+d.memory.length)+" 个场景  ·  4 个分配器";
+    (d.times.length+d.latency.length+d.memory.length)+" 个场景  ·  "+(peers.length+1)+" 个分配器";
   el("meta").textContent=context+"  ·  "+rounds+" 轮";
   el("intro").textContent=spread?"只测 bomalloc-core。保持 64 个 2 MiB 段可读写，将首尾地址跨度从 128 MiB 扩到 1 TiB。":
     wide?"每次申请一块连续内存，只在包括首尾的 128 个位置各写一个字节，单独记录申请、写入和释放时间。":
     density?"比较默认策略和关闭大页提示的同版 bomalloc。由 Linux 决定是否使用大页。":
-    "每次测量启动独立进程，轮换四个分配器的出场顺序。按场景分别比较，保留领先和落后的结果。";
+    d.peers?"本批加入 snmalloc 和 rpmalloc。每轮使用独立进程，六轮内每个分配器在每个位置各运行一次。":
+    "每次测量启动独立进程，轮换四个分配器的出场顺序。选择带「六家对照」的运行环境可查看 snmalloc 和 rpmalloc。";
   el("machine").textContent=d.cpu+"  ·  "+d.cpus+" CPU  ·  "+d.page/1024+" KiB 页";
   el("raw").href=folder+(experiment?"samples.jsonl":"raw.csv");
   el("raw").textContent=experiment?"原始 JSONL":"原始 CSV";
@@ -243,6 +255,8 @@ function draw(){
     caption="单位为 ns。每 32 次替换采样一次，每列取各进程分位数的中位数。结果包含读钟开销，零表示低于时钟分辨率。";
   }
   if(d.directory.startsWith("windows") && (wide || mem || spread && el("phase").value==="setup"))caption+=" Windows 使用进程工作集作为 RSS 指标。";
+  if(mem && other==="rpmalloc")caption+=" rpmalloc 2.0.1 的线程回收函数为空。";
+  if(mem && other==="snmalloc")caption+=" snmalloc 的回收步骤仅清理已归还的分配器。";
   el("caption").textContent=caption;
   el("cols").innerHTML="<tr>"+cols.map(c=>'<th scope="col">'+c+"</th>").join("")+"</tr>";
   el("rows").innerHTML=html;

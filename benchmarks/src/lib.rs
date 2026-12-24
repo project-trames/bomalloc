@@ -1,5 +1,7 @@
 //! Workloads run with the chosen allocator installed for the whole program.
-//! The four drivers only differ in their global allocator declaration.
+//! The application drivers only differ in their global allocator declaration.
+#[cfg(feature = "extended")]
+pub mod peers;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fmt::Write;

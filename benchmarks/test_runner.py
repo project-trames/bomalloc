@@ -34,6 +34,32 @@ class RunnerTests(unittest.TestCase):
         for samples in groups.values():
             self.assertEqual(sorted(s["order"] for s in samples), [1, 1, 2, 2, 3, 3, 4, 4])
 
+    def test_extended_balanced_crossover_and_integrity(self):
+        self.meta.update(allocators=run.EXTENDED, rounds=6,
+                         archives={k: v[1] for k, v in run.PEERS.items()})
+        self.rows = [dict(case=c, threads=n, round=r, order=i, allocator=a,
+                          operations=10, elapsed_ns=200, checksum=123)
+                     for r, (c, n), i, a in run.schedule(self.meta["cases"], 6, 42, run.EXTENDED)]
+        groups = self.verify()
+        self.assertEqual(len(groups), 12)
+        for samples in groups.values():
+            self.assertEqual(sorted(s["order"] for s in samples), list(range(1, 7)))
+        for name in ("sn", "rp"):
+            row = next(r for r in self.rows if r["allocator"] == name and r["case"] == "json")
+            row["checksum"] += 1
+            with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+                self.verify()
+            row["checksum"] -= 1
+        self.meta["archives"].clear()
+        with self.assertRaisesRegex(ValueError, "extended sources"):
+            self.verify()
+
+    def test_reject_unverified_allocator_archive(self):
+        name = next(iter(run.PEERS))
+        (self.out / (name + ".tar.gz")).write_bytes(b"not an upstream release")
+        with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+            run.prepare_peers(self.out, self.out)
+
     def test_disagreement_fails(self):
         row = next(r for r in self.rows if r["case"] == "json")
         for key in ("checksum", "operations", "elapsed_ns", "order"):

@@ -72,6 +72,9 @@ and C allocation, cross-thread frees, whole-program Rust applications,
 SQLite, sampled tail latency and memory retention. The [tables](benchmarks/results/tables.md)
 include every throughput case. Open [the offline chart](benchmarks/results/index.html)
 from a checkout to change the platform and comparison allocator.
+The [six-way ARM64 comparison](benchmarks/results/six.md) reruns all 55
+cases with snmalloc and rpmalloc alongside bomalloc, mimalloc, jemalloc
+and the system allocator.
 
 Four-worker mixed allocation reached 1.65–2.73× mimalloc throughput
 and 1.68–2.38× jemalloc throughput across the four measured hosts.

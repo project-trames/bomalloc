@@ -1,0 +1,271 @@
+{
+  "schema": 2,
+  "label": "Linux ARM64 with snmalloc and rpmalloc",
+  "os": "Linux",
+  "arch": "aarch64",
+  "started_utc": "2026-12-24T09:59:12.241642+00:00",
+  "cpu": "Apple M6 (Lima VM)",
+  "libc": [
+    "glibc",
+    "2.39"
+  ],
+  "python": "3.12.3",
+  "rustflags": "",
+  "os_release": "7.0.0-44-generic",
+  "cpus": 6,
+  "page_bytes": 4096,
+  "rustc": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)",
+  "cc": "cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
+  "sqlite": "3.55.0",
+  "scale": 4,
+  "rounds": 6,
+  "seed": 1729,
+  "cases": [
+    [
+      "tiny",
+      1
+    ],
+    [
+      "hot",
+      1
+    ],
+    [
+      "hot",
+      4
+    ],
+    [
+      "page",
+      1
+    ],
+    [
+      "bulk",
+      1
+    ],
+    [
+      "bulk",
+      4
+    ],
+    [
+      "small-random",
+      1
+    ],
+    [
+      "small-random",
+      4
+    ],
+    [
+      "boundaries",
+      1
+    ],
+    [
+      "mixed",
+      1
+    ],
+    [
+      "mixed",
+      2
+    ],
+    [
+      "mixed",
+      4
+    ],
+    [
+      "mixed",
+      8
+    ],
+    [
+      "latency",
+      1
+    ],
+    [
+      "latency",
+      4
+    ],
+    [
+      "medium",
+      1
+    ],
+    [
+      "medium",
+      4
+    ],
+    [
+      "aligned",
+      1
+    ],
+    [
+      "zero",
+      1
+    ],
+    [
+      "resize",
+      1
+    ],
+    [
+      "large",
+      1
+    ],
+    [
+      "large-random",
+      1
+    ],
+    [
+      "large-random",
+      4
+    ],
+    [
+      "medium-random",
+      1
+    ],
+    [
+      "medium-random",
+      4
+    ],
+    [
+      "huge",
+      1
+    ],
+    [
+      "remote",
+      1
+    ],
+    [
+      "remote",
+      4
+    ],
+    [
+      "striped",
+      4
+    ],
+    [
+      "shuffled",
+      1
+    ],
+    [
+      "shuffled",
+      4
+    ],
+    [
+      "handoff",
+      2
+    ],
+    [
+      "fanout",
+      5
+    ],
+    [
+      "fanin",
+      5
+    ],
+    [
+      "ring",
+      4
+    ],
+    [
+      "churn",
+      1
+    ],
+    [
+      "json",
+      1
+    ],
+    [
+      "json",
+      4
+    ],
+    [
+      "index",
+      1
+    ],
+    [
+      "index",
+      4
+    ],
+    [
+      "tree",
+      1
+    ],
+    [
+      "tree",
+      4
+    ],
+    [
+      "messages",
+      2
+    ],
+    [
+      "messages",
+      5
+    ],
+    [
+      "c-hot",
+      1
+    ],
+    [
+      "c-mixed",
+      1
+    ],
+    [
+      "c-resize",
+      1
+    ],
+    [
+      "sqlite",
+      1
+    ],
+    [
+      "burst",
+      1
+    ],
+    [
+      "pinned",
+      1
+    ],
+    [
+      "fragmented",
+      1
+    ],
+    [
+      "large-live",
+      1
+    ],
+    [
+      "idle-workers",
+      64
+    ],
+    [
+      "idle-mixed",
+      16
+    ],
+    [
+      "large-wave",
+      4
+    ]
+  ],
+  "source_sha256": "4b11ac658878414eaf8fbf1f72c48b56f3391a623d23f0e53367a1bbba6b4a5c",
+  "runner_sha256": "e6dba4049b2aeedc10ba0122b698d9f22e61755dfbccb4a589495c76767f3d96",
+  "binary_sha256": {
+    "bomalloc-compare": "5d8db35dc3996b294b0afc2fdce33f46f9e6c037271680b064795da2fe9dfde3",
+    "c-api": "d8aca092b1cdc11c6caf407daf62611e6a4e7f269747bcc6c3e6311f7b0c8142",
+    "app-bo": "a3263c127d04f6dedfc0fbf0f838d0694a8d7217f47a87ca687e0ad717595a78",
+    "app-mi": "96da56b9fe5ececc8b0cdd425e3006d250b790e91f633b8c97d9bd60e1d7fe02",
+    "app-je": "da3b9ee16cb7a805aae36a9ba4feb50521cb1f09908ea9e986d0992d4bc031fb",
+    "app-sn": "4ae0fe61fe6319144d60984ef7c48aa7a29565f44e6875784f41f8546cbdf7aa",
+    "app-rp": "7c3cd776fe5b8d11898415a270ce34e270ef1c69fa0a268b1f5a31f9aadafa5f",
+    "app-sys": "90c1e3f8241826f1300e5aefd60c247fabeaa1f5a07b892aa3ed61cae031fe4b"
+  },
+  "allocators": [
+    "bo",
+    "mi",
+    "je",
+    "sn",
+    "rp",
+    "sys"
+  ],
+  "archives": {
+    "snmalloc-0.7.6": "41eb07b22c835051e7f28e812b2436c56f7476fe1dde4aeafb5a5c1ebcec1547",
+    "rpmalloc-2.0.1": "7e91cac119f34a4c49f74c9c6eef305601871f470f65c76dd31f0c5c49db7360"
+  },
+  "cxx": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
+  "raw_sha256": "89c77b0bacb4bcdbbfa04992d8c5adbb1fab1cb2988179a95243f8efbb788250"
+}

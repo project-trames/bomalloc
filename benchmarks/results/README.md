@@ -2,6 +2,10 @@
 
 [Offline chart in Chinese](index.html) · [Every ratio and paired win](tables.md) · [Workload definitions](../README.md) · [Address spans](../experiments/address.md) · [Linux page policies](../experiments/mapping.md)
 
+The [six-way ARM64 comparison](six.md) adds snmalloc and rpmalloc in
+separate balanced recordings. See the [paired results](extended.md) or
+select a platform marked 六家对照 in the chart.
+
 Open `index.html` from a checkout to change the platform, comparison
 allocator and workload. The viewer embeds the medians, including the
 separate large-address trials. It needs no web server.

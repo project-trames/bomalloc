@@ -59,6 +59,10 @@ fn main() {
         "bo" => measure(bomalloc::BoGlobalAllocator, allocator, name, threads, scale),
         "mi" => measure(mimalloc::MiMalloc, allocator, name, threads, scale),
         "je" => measure(tikv_jemallocator::Jemalloc, allocator, name, threads, scale),
+        #[cfg(feature = "extended")]
+        "sn" => measure(bomalloc_compare::peers::Sn, allocator, name, threads, scale),
+        #[cfg(feature = "extended")]
+        "rp" => measure(bomalloc_compare::peers::Rp, allocator, name, threads, scale),
         "sys" => measure(std::alloc::System, allocator, name, threads, scale),
         _ => panic!("unknown allocator: {allocator}"),
     }

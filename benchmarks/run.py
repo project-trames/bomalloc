@@ -12,9 +12,15 @@ import platform
 import random
 import statistics as stats
 import subprocess
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parent
 NAMES = ["bo", "mi", "je", "sys"]
+EXTENDED = ["bo", "mi", "je", "sn", "rp", "sys"]
+PEERS = {
+    "snmalloc-0.7.6": ("microsoft/snmalloc", "41eb07b22c835051e7f28e812b2436c56f7476fe1dde4aeafb5a5c1ebcec1547"),
+    "rpmalloc-2.0.1": ("mjansson/rpmalloc", "7e91cac119f34a4c49f74c9c6eef305601871f470f65c76dd31f0c5c49db7360"),
+}
 MICRO = {
     "tiny": [1], "hot": [1, 4], "page": [1], "bulk": [1, 4],
     "small-random": [1, 4], "boundaries": [1],
@@ -44,7 +50,7 @@ KEYS = ["case", "threads", "round", "order", "allocator", "operations",
 
 def digest():
     h = hashlib.sha256()
-    files = [ROOT.parent / "Cargo.toml", ROOT / "Cargo.lock"]
+    files = [ROOT.parent / "Cargo.toml", ROOT / "Cargo.lock", ROOT / "build.rs", ROOT / "src/sn.cc"]
     for base in [ROOT.parent / "crates" / c for c in ("bomalloc-core", "bomalloc", "bomalloc-ffi")] + [ROOT]:
         files += [base / "Cargo.toml", *sorted((base / "src").rglob("*.rs"))]
     for path in files:
@@ -57,19 +63,19 @@ def executable(directory, name):
     return directory / (name + ".exe" if os.name == "nt" else name)
 
 
-def binary_hashes(directory):
-    names = ["bomalloc-compare", "c-api"] + ["app-" + a for a in NAMES]
+def binary_hashes(directory, allocators=NAMES):
+    names = ["bomalloc-compare", "c-api"] + ["app-" + a for a in allocators]
     return {n: hashlib.sha256(executable(directory, n).read_bytes()).hexdigest() for n in names}
 
 
-def schedule(selected, rounds, seed):
+def schedule(selected, rounds, seed, names=NAMES):
     # Rotate each randomized permutation so every allocator occupies every
-    # position once per four rounds. Shuffle the case order every round.
+    # position once per complete rotation. Shuffle the case order every round.
     rng = random.Random(seed)
     for r in range(rounds):
-        if r % len(NAMES) == 0:
-            orders = {pair: rng.sample(NAMES, len(NAMES)) for pair in selected}
-        offset = r % len(NAMES)
+        if r % len(names) == 0:
+            orders = {pair: rng.sample(names, len(names)) for pair in selected}
+        offset = r % len(names)
         for pair in rng.sample(selected, len(selected)):
             order = orders[pair]
             for i, allocator in enumerate(order[offset:] + order[:offset]):
@@ -93,6 +99,23 @@ def cpu_model():
     return platform.processor() or platform.machine()
 
 
+def prepare_peers(cache, dest):
+    # Only extract the two byte-for-byte pinned archives into a fresh tree.
+    cache.mkdir(parents=True, exist_ok=True)
+    for name, (repo, expected) in PEERS.items():
+        archive = cache / (name + ".tar.gz")
+        if not archive.exists():
+            url = f"https://codeload.github.com/{repo}/tar.gz/refs/tags/{name.split('-')[-1]}"
+            tmp = dest / archive.name
+            subprocess.run(["curl", "-fsSL", "--retry", "2", url, "-o", tmp], check=True)
+            if hashlib.sha256(tmp.read_bytes()).hexdigest() != expected:
+                raise ValueError(f"unexpected download for {name}")
+            tmp.replace(archive)
+        if hashlib.sha256(archive.read_bytes()).hexdigest() != expected:
+            raise ValueError(f"archive checksum mismatch: {archive}")
+        subprocess.run(["tar", "-xzf", archive, "-C", dest], check=True)
+
+
 def run(args):
     out = args.output
     out.mkdir(parents=True, exist_ok=True)
@@ -102,14 +125,22 @@ def run(args):
     directory = target / "release"
     env = {k: v for k, v in os.environ.items() if not k.startswith(
         ("MIMALLOC_", "MALLOC_", "_RJEM_", "JEMALLOC_", "DYLD_", "LD_PRELOAD", "Malloc"))}
+    names = EXTENDED if args.extended else NAMES
     selected = [(c, n) for c, n in CASES if not args.cases or c in args.cases]
     if args.cases and set(args.cases) - {c for c, _ in selected}:
         raise ValueError("unknown case")
     if args.rounds < 1 or args.scale < 1:
         raise ValueError("rounds and scale must be positive")
     source_hash = digest()
-    subprocess.run(["cargo", "build", "--bins", "--release", "--locked", "-j", "3",
-                    "--target-dir", target], cwd=ROOT, check=True)
+    cmd = ["cargo", "build", "--bins", "--release", "--locked", "-j", "3", "--target-dir", target]
+    if args.extended:
+        target.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=target) as native:
+            prepare_peers(target / "archives", Path(native))
+            subprocess.run(cmd + ["--features", "extended"], cwd=ROOT, check=True,
+                           env=dict(os.environ, BOMALLOC_PEERS=native))
+    else:
+        subprocess.run(cmd, cwd=ROOT, check=True)
     metadata = {
         "schema": 2, "label": args.label, "os": platform.system(), "arch": platform.machine(),
         "started_utc": datetime.now(timezone.utc).isoformat(),
@@ -121,27 +152,36 @@ def run(args):
         "sqlite": subprocess.check_output([executable(directory, "c-api"), "--sqlite-version"], text=True).strip(),
         "scale": args.scale, "rounds": args.rounds, "seed": args.seed, "cases": selected,
         "source_sha256": source_hash, "runner_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-        "binary_sha256": binary_hashes(directory),
+        "binary_sha256": binary_hashes(directory, names),
     }
+    if args.extended:
+        metadata.update(allocators=names, archives={k: v[1] for k, v in PEERS.items()},
+                        cxx=subprocess.check_output([os.getenv("CXX", "c++"), "--version"],
+                                                    text=True).splitlines()[0])
     with (out / "raw.csv").open("x", newline="") as raw:
         (out / "environment.json").write_text(json.dumps(metadata, indent=2) + "\n")
         writer = csv.DictWriter(raw, KEYS, lineterminator="\n")
         writer.writeheader()
-        for k, (r, (case, n), i, allocator) in enumerate(schedule(selected, args.rounds, args.seed), 1):
+        for k, (r, (case, n), i, allocator) in enumerate(schedule(selected, args.rounds, args.seed, names), 1):
             cmd = command(directory, allocator, case, n, args.scale)
             result = subprocess.check_output(cmd, text=True, env=env, timeout=120)
             row = json.loads(result)
             writer.writerow(dict(row, case=case, threads=n, round=r, order=i, allocator=allocator))
             raw.flush()
-            if k % (len(selected) * len(NAMES)) == 0:
+            if k % (len(selected) * len(names)) == 0:
                 print(f"{out.name} completed round {r}/{args.rounds}", flush=True)
-    if digest() != source_hash or binary_hashes(directory) != metadata["binary_sha256"]:
+    if digest() != source_hash or binary_hashes(directory, names) != metadata["binary_sha256"]:
         raise RuntimeError("allocator, workload source or binaries changed during run")
     metadata["raw_sha256"] = hashlib.sha256((out / "raw.csv").read_bytes()).hexdigest()
     (out / "environment.json").write_text(json.dumps(metadata, indent=2) + "\n")
 
 
 def measurements(out, meta):
+    names = meta.get("allocators", NAMES)
+    if names not in (NAMES, EXTENDED):
+        raise ValueError("unknown allocator list")
+    if names == EXTENDED and meta.get("archives") != {k: v[1] for k, v in PEERS.items()}:
+        raise ValueError("missing or unexpected extended sources")
     if "raw_sha256" in meta and hashlib.sha256((out / "raw.csv").read_bytes()).hexdigest() != meta["raw_sha256"]:
         raise ValueError("raw data hash mismatch")
     groups = {}
@@ -158,12 +198,12 @@ def measurements(out, meta):
         raise ValueError("missing or duplicate cases or invalid round count")
     if meta.get("schema") == 2 and any(x not in CASES for x in expected):
         raise ValueError("unknown benchmark configuration")
-    if meta.get("schema") == 2 and observed != list(schedule(expected, meta["rounds"], meta["seed"])):
+    if meta.get("schema") == 2 and observed != list(schedule(expected, meta["rounds"], meta["seed"], names)):
         raise ValueError("incomplete run or unexpected allocator order")
-    if len(observed) != len(expected) * len(NAMES) * meta["rounds"]:
+    if len(observed) != len(expected) * len(names) * meta["rounds"]:
         raise ValueError("unexpected sample count")
     for case, n in expected:
-        cells = [groups[case, n, a] for a in NAMES]
+        cells = [groups[case, n, a] for a in names]
         for rows in cells:
             if sorted(r["round"] for r in rows) != list(range(1, meta["rounds"] + 1)):
                 raise ValueError(f"incomplete cell for {case}/{n}")
@@ -198,6 +238,7 @@ def measurements(out, meta):
 def report(out):
     meta = json.loads((out / "environment.json").read_text())
     groups = measurements(out, meta)
+    names = meta.get("allocators", NAMES)
     title = meta.get("label") or f"{meta['os']} {meta['arch']}"
     processes = "process" if meta["rounds"] == 1 else "processes"
     lines = [f"# {title} allocator comparison", "",
@@ -208,21 +249,29 @@ def report(out):
              "Each throughput ratio divides the competitor's time by bomalloc's time. "
              "A ratio above 1 favors bomalloc. MAD shows the relative median absolute "
              "deviation in percent for bomalloc, mimalloc, jemalloc and System in that order."]
+    if names == EXTENDED:
+        lines[-1] = lines[-1].replace("jemalloc and System", "jemalloc, snmalloc, rpmalloc and System")
+        lines += ["", "snmalloc 0.7.6 and rpmalloc 2.0.1 use named entry points. "
+                  "The snmalloc trim step only cleans unused allocators. "
+                  "rpmalloc_thread_collect is a no-op in this release."]
     for title, suite in SUITES.items():
         subset = [(c, n) for c, n in meta["cases"] if c in suite]
         if not subset:
             continue
+        extra = " snmalloc | rpmalloc |" if names == EXTENDED else ""
+        ratios = " vs sn | vs rp |" if names == EXTENDED else ""
         lines += ["", "## " + title, "",
-                  "| Case | Threads | bomalloc | mimalloc | jemalloc | System | vs mi | vs je | MAD % |",
-                  "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"]
+                  f"| Case | Threads | bomalloc | mimalloc | jemalloc |{extra} System | vs mi | vs je |{ratios} MAD % |",
+                  "| --- |" + " ---: |" * (2 * len(names) - 1) + " --- |"]
         for case, n in subset:
-            costs = [[r["elapsed_ns"] / r["operations"] for r in groups[case, n, a]] for a in NAMES]
+            costs = [[r["elapsed_ns"] / r["operations"] for r in groups[case, n, a]] for a in names]
             medians = [stats.median(cost) for cost in costs]
-            bo, mi, je, system = medians
+            bo = medians[0]
             mad = " / ".join(f"{stats.median(abs(x-m) for x in c)*100/m:.1f}"
                              for c, m in zip(costs, medians))
-            lines.append(f"| {case} | {n} | {bo:.2f} | {mi:.2f} | {je:.2f} | {system:.2f} | "
-                         f"{mi/bo:.2f}× | {je/bo:.2f}× | {mad} |")
+            values = " | ".join(f"{m:.2f}" for m in medians)
+            ratios = " | ".join(f"{m/bo:.2f}×" for m in medians[1:-1])
+            lines.append(f"| {case} | {n} | {values} | {ratios} | {mad} |")
     latency = [(c, n) for c, n in meta["cases"] if c == "latency"]
     if latency:
         lines += ["", "## Sampled mixed-operation latency in nanoseconds", "",
@@ -230,7 +279,7 @@ def report(out):
                   "| Threads | Allocator | p50 | p95 | p99 | p99.9 |",
                   "| ---: | --- | ---: | ---: | ---: | ---: |"]
         for case, n in latency:
-            for a in NAMES:
+            for a in names:
                 rows = groups[case, n, a]
                 data = [f"{stats.median(r[k] for r in rows):.0f}" if k in rows[0] else "—"
                         for k in ("p50_ns", "p95_ns", "p99_ns", "p999_ns")]
@@ -246,7 +295,7 @@ def report(out):
                   "| Case | Allocator | Payload full / kept | Full | Freed | Idle | Trim | Final |",
                   "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
         for case, n in memory:
-            for a in NAMES:
+            for a in names:
                 rows = groups[case, n, a]
                 values = [stats.median((r[prefix + k] - r[prefix + "before"]) / 2**20 for r in rows)
                           for k in POINTS[1:]]
@@ -260,13 +309,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--scale", type=int, default=4)
-    parser.add_argument("--rounds", type=int, default=8)
+    parser.add_argument("--rounds", type=int)
+    parser.add_argument("--extended", action="store_true", help="include snmalloc and rpmalloc")
     parser.add_argument("--seed", type=int, default=1729)
     parser.add_argument("--label", help="machine and environment name for the report")
     parser.add_argument("--cpu", help="processor description when the OS lacks a model label")
     parser.add_argument("--cases", nargs="+")
     parser.add_argument("--report-only", action="store_true")
     args = parser.parse_args()
+    if args.rounds is None:
+        args.rounds = 6 if args.extended else 8
     if not args.report_only:
         run(args)
     report(args.output)

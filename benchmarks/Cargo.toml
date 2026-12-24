@@ -35,6 +35,7 @@ default = ["linux-thp"]
 linux-thp = ["bomalloc/linux-thp", "bomalloc-ffi/linux-thp"]
 lab = ["dep:bomalloc-core"]
 counts = ["lab", "bomalloc-core/bench-counters"]
+extended = ["dep:cc"]
 
 [[bin]]
 name = "allocator-lab"
@@ -45,3 +46,16 @@ required-features = ["lab"]
 name = "address-span"
 path = "src/bin/address-span.rs"
 required-features = ["lab"]
+
+[build-dependencies]
+cc = { version = "1", optional = true }
+
+[[bin]]
+name = "app-sn"
+path = "src/bin/app-sn.rs"
+required-features = ["extended"]
+
+[[bin]]
+name = "app-rp"
+path = "src/bin/app-rp.rs"
+required-features = ["extended"]

@@ -11,6 +11,10 @@ fn trim(name: &str) {
         "bo" => {
             bomalloc::BoGlobalAllocator.collect();
         }
+        #[cfg(feature = "extended")]
+        "sn" => unsafe { bomalloc_compare::peers::sn_collect() },
+        #[cfg(feature = "extended")]
+        "rp" => unsafe { bomalloc_compare::peers::rpmalloc_thread_collect() },
         "mi" => unsafe { mimalloc::sys::mi_collect(true) },
         "je" => unsafe {
             // MALLCTL_ARENAS_ALL is 4096 in the pinned jemalloc headers.

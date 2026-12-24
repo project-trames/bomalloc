@@ -15,15 +15,21 @@ HERE = Path(__file__).resolve().parent
 BASE = HERE / "results"
 PLATFORMS = evidence.PLATFORMS
 PEERS = ("mimalloc", "jemalloc", "System")
+EXTENDED = ("extended-darwin-arm64", "extended-linux-arm64")
+MORE_PEERS = ("mimalloc", "jemalloc", "snmalloc", "rpmalloc", "System")
 PERCENTILES = ("p50_ns", "p95_ns", "p99_ns", "p999_ns")
 
 
 def load(directory, check=False):
     root = BASE / directory
     meta = json.loads((root / "environment.json").read_text())
-    if ((meta["os"], meta["arch"]) != PLATFORMS[evidence.FIRST.get(directory, directory)]
+    extended = directory in EXTENDED
+    names = run.EXTENDED if extended else run.NAMES
+    host = evidence.FIRST.get(directory, directory.removeprefix("extended-"))
+    if ((meta["os"], meta["arch"]) != PLATFORMS[host]
+            or meta.get("allocators", run.NAMES) != names
             or [tuple(case) for case in meta["cases"]] != run.CASES
-            or meta.get("schema") != 2 or meta["rounds"] < 4 or meta["rounds"] % 4
+            or meta.get("schema") != 2 or meta["rounds"] < len(names) or meta["rounds"] % len(names)
             or not meta.get("raw_sha256") or not meta.get("label")):
         raise ValueError(f"{directory} is not a complete balanced recording")
     groups = run.measurements(root, meta)
@@ -42,8 +48,11 @@ def load(directory, check=False):
     result = {"directory": directory, "label": meta["label"], "cpu": meta["cpu"],
               "cpus": meta["cpus"], "page": meta["page_bytes"], "rounds": meta["rounds"],
               "times": [], "latency": [], "memory": []}
+    if extended:
+        result["peers"] = MORE_PEERS
+        result["label"] = evidence.LABELS[host] + " · 六家对照"
     for case, threads in run.CASES:
-        cells = [groups[case, threads, a] for a in run.NAMES]
+        cells = [groups[case, threads, a] for a in names]
         row = {"case": case, "threads": threads}
         if case == "latency":
             row["ns"] = [[median(r[k] for r in cell) for k in PERCENTILES] for cell in cells]
@@ -75,7 +84,9 @@ def counts(rows, peer):
     return f"{faster} / {len(rows) - faster - slower} / {slower}"
 
 
-def tables(results, replicas=()):
+def tables(results, replicas=(), peers=PEERS):
+    headers = " | ".join("vs " + p for p in peers)
+    rule = "| --- |" + " ---: |" * (1 + len(peers))
     lines = ["# Cross-platform comparisons", "",
              "All counts show **faster / within 5% / slower** for bomalloc. "
              "The ratio is median peer time divided by median bomalloc time. "
@@ -84,14 +95,13 @@ def tables(results, replicas=()):
              "The sampled latency and memory trials are separate. Different worker "
              "counts count separately. Workloads are correlated and have different "
              "units, so a count cannot predict the speedup of an application.", "",
-             "| Environment and group | Cases | vs mimalloc | vs jemalloc | vs System |",
-             "| --- | ---: | ---: | ---: | ---: |"]
+             f"| Environment and group | Cases | {headers} |", rule]
     for data in results:
         rows = data["times"]
         for i, label in enumerate(["All throughput cases", *run.SUITES]):
             subset = [r for r in rows if i == 0 or r["suite"] == i - 1]
             section = f"[{data['label']}]({data['directory']}/README.md)" if not i else label
-            values = " | ".join(counts(subset, p) for p in range(len(PEERS)))
+            values = " | ".join(counts(subset, p) for p in range(len(peers)))
             lines.append(f"| {section} | {len(subset)} | {values} |")
     if replicas:
         lines += ["", "## Repeatability", "",
@@ -109,7 +119,7 @@ def tables(results, replicas=()):
             for label, d in [("first", earlier), ("second", later)]:
                 rows = d["times"]
                 spread = median(x for r in rows for x in r["mad"])
-                groups = " | ".join(counts(rows, p) for p in range(len(PEERS)))
+                groups = " | ".join(counts(rows, p) for p in range(len(peers)))
                 lines.append(f"| [{evidence.LABELS[host]} · {label}]({d['directory']}/README.md) "
                              f"| {spread:.2f}% | {groups} |")
     lines += ["", "## Ratios and paired wins", "",
@@ -119,8 +129,7 @@ def tables(results, replicas=()):
               "tables for median absolute deviations, units and raw times.", ""]
     for data in results:
         lines += [f"### {data['label']}", "",
-                  "| Case | Workers | vs mimalloc | vs jemalloc | vs System |",
-                  "| --- | ---: | ---: | ---: | ---: |"]
+                  f"| Case | Workers | {headers} |", rule]
         for r in data["times"]:
             cells = " | ".join(f"{ratio:.2f}× ({wins}/{data['rounds']})"
                                for ratio, wins in zip(r["ratios"], r["wins"]))
@@ -129,7 +138,7 @@ def tables(results, replicas=()):
     return "\n".join(lines)
 
 
-def generate(check=False, verify_source=False):
+def generate(check=False, verify_source=False, verify_extended=False):
     meta, data = zip(*(load(directory, check) for directory in PLATFORMS))
     for field in ("source_sha256", "runner_sha256", "seed", "rounds", "scale", "sqlite", "work"):
         if any(m[field] != meta[0][field] for m in meta[1:]):
@@ -148,9 +157,17 @@ def generate(check=False, verify_source=False):
         d.update(evidence.load(first, m, scripts, verify_source))
         d["label"] += " · 首批留样"
         replicas.append(d)
-    body = json.dumps([*data, *replicas], separators=(",", ":"), allow_nan=False).replace("<", r"\u003c")
+    extra, six = zip(*(load(directory, check) for directory in EXTENDED))
+    for field in ("source_sha256", "runner_sha256", "seed", "rounds", "scale", "sqlite", "work"):
+        if any(m[field] != extra[0][field] for m in extra[1:]):
+            raise ValueError(f"extended trials differ in {field}")
+    if verify_extended and (extra[0]["source_sha256"] != run.digest()
+                            or extra[0]["runner_sha256"] != hashlib.sha256(Path(run.__file__).read_bytes()).hexdigest()):
+        raise ValueError("extended sources or runner differ from this checkout")
+    body = json.dumps([*data, *six, *replicas], separators=(",", ":"), allow_nan=False).replace("<", r"\u003c")
     html = (HERE / "viewer.html.in").read_text().replace("__RECORDINGS__", body)
     for path, content in [(BASE / "tables.md", tables(data, replicas)), (BASE / "index.html", html),
+                          (BASE / "extended.md", tables(six, peers=MORE_PEERS)),
                           (evidence.HERE / "address.md", evidence.address_tables(data)),
                           (evidence.HERE / "mapping.md", evidence.mapping_tables(data))]:
         if check:
@@ -162,11 +179,14 @@ def generate(check=False, verify_source=False):
     print(f"Verified {len(data)} environments, {len(run.CASES)} cases, "
           f"{len(data) * samples} primary samples and {len(replicas) * samples} repeat samples"
           " plus address-space and Linux mapping trials")
+    print(f"Verified {len(six)} six-allocator trials, "
+          f"{len(six) * len(run.CASES) * len(run.EXTENDED) * extra[0]['rounds']} samples")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="fail if a generated report is stale")
     parser.add_argument("--verify-source", action="store_true", help="also compare with the checked-out sources")
+    parser.add_argument("--verify-extended", action="store_true", help="verify the six-way source and runner hashes")
     args = parser.parse_args()
-    generate(args.check, args.verify_source)
+    generate(args.check, args.verify_source, args.verify_extended)

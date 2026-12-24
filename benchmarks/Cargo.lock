@@ -18,6 +18,7 @@ dependencies = [
  "bomalloc",
  "bomalloc-core",
  "bomalloc-ffi",
+ "cc",
  "libc",
  "libsqlite3-sys",
  "mimalloc",
