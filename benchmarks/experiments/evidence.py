@@ -1,6 +1,6 @@
 """Validated address-space and page-policy measurements for the offline viewer."""
 from pathlib import Path
-from statistics import median
+from statistics import median, quantiles
 
 from experiments import mapping, span
 import lab
@@ -13,6 +13,9 @@ PLATFORMS = {
     "linux-x86_64": ("Linux", "x86_64"),
     "windows-x86_64": ("Windows", "AMD64"),
 }
+# Repeat the complete machine recording when an initial pass has large
+# dispersion. Keep the first pass independently auditable and selectable.
+FIRST = {"darwin-first-arm64": "darwin-arm64"}
 LABELS = {"darwin-arm64": "macOS ARM64", "linux-arm64": "Linux ARM64",
           "linux-x86_64": "Linux x86-64", "windows-x86_64": "Windows x86-64"}
 SUITES = {"span": span, "repeat": span, "mapping": mapping}
@@ -39,6 +42,25 @@ def address(rows):
     return result
 
 
+def endpoints(narrow, wide):
+    """Pair equal work by round before computing the change in elapsed time."""
+    first = {r["round"]: r for r in narrow}
+    last = {r["round"]: r for r in wide}
+    if first.keys() != last.keys() or len(first) != len(narrow) or len(last) != len(wide):
+        raise ValueError("address endpoints have unmatched rounds")
+    pairs = [(a, last[i]) for i, a in first.items()
+             if a["status"] == last[i]["status"] == "ok"]
+    if any(a[k] != b[k] for a, b in pairs for k in ("case", "objects", "reads")):
+        raise ValueError("address endpoints have different work")
+    result = {"ok": len(pairs)}
+    if len(pairs) >= 2:
+        for name in ("cycle", "alloc_only", "read", "map", "unmap"):
+            field = name + "_ns"
+            changes = [100 * (b[field] / a[field] - 1) for a, b in pairs]
+            result[name] = quantiles(changes, n=4, method="inclusive")
+    return result
+
+
 def density(rows):
     group = rows[0]["group"]
     field = "elapsed_ns" if group == "control" else "combined_ns"
@@ -53,8 +75,9 @@ def density(rows):
 
 
 def load(directory, reference, scripts, verify=False):
-    machine = PLATFORMS[directory]
-    result = {}
+    machine = PLATFORMS[FIRST.get(directory, directory)]
+    result = {"endpoints": {}}
+    primary_binary = None
     for suite, module in SUITES.items():
         if suite == "mapping" and machine[0] != "Linux":
             continue
@@ -71,6 +94,12 @@ def load(directory, reference, scripts, verify=False):
         if module is span:
             cells = {size: {distance: address(trials["spread", size, distance])
                             for distance in span.SPANS} for size in span.STRIDES}
+            key = "repeat" if suite == "repeat" else "spread"
+            result["endpoints"][key] = {
+                size: endpoints(trials["spread", size, span.SPANS[0]],
+                                trials["spread", size, span.SPANS[-1]])
+                for size in span.STRIDES
+            }
             if suite == "repeat":
                 if meta["binary"] != primary_binary:
                     raise ValueError(f"binary changed between trials for {directory}")
@@ -91,6 +120,17 @@ def load(directory, reference, scripts, verify=False):
                                         for c in cases}
                                  for group, (options, cases) in mapping.PLAN.items()}
     return result
+
+
+def compare_recordings(initial, rerun):
+    for k in ("source_sha256", "runner_sha256", "seed", "rounds", "scale", "sqlite",
+              "work", "os", "arch", "cpu", "cpus", "os_release", "page_bytes",
+              "rustc", "rustflags", "binary_sha256"):
+        if initial[k] != rerun[k]:
+            raise ValueError(f"replication differs in {k}")
+    if (initial["raw_sha256"] == rerun["raw_sha256"]
+            or initial["started_utc"] >= rerun["started_utc"]):
+        raise ValueError("invalid recording order or reused samples")
 
 
 def capacity(mib):
@@ -121,7 +161,26 @@ def address_tables(data):
         "各列单独取中位数，不能直接相加。相对 MAD 为周期的中位数绝对偏差除以中位数。", "",
         "1 MiB 对象每段只能放一个，每轮仅 64 个对象，归还计时中的线程同步开销占比较大。"
         "判断地址跨度对分配器的影响时优先查看纯分配列。", "",
+        "### 从 128 MiB 到 1 TiB 的同轮耗时变化", "",
+        "每轮将 1 TiB 耗时除以 128 MiB 耗时，减 1 后换算为百分数。正值表示耗时增加。"
+        "先配对再汇总，和两列中位数相除的结果会有差异。每格为中位数和括号内的第 25、75 百分位，"
+        "表示轮间波动。准备阶段包括地址预留、启用 64 段和预触碰。单独计时的准备和解除映射均不计入周期。"
+        "Windows 内存列使用进程工作集。", "",
+        "| 环境 | 对象 | 配对 | 周期 % | 纯分配 % | 跨段读 % | 准备 % | 解除映射 % |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
+
+    def change(sample, key):
+        if key not in sample:
+            return "—"
+        q1, mid, q3 = ("0.0" if abs(x) < .05 else f"{x:+.1f}" for x in sample[key])
+        return f"{mid} ({q1}, {q3})"
+
+    for d in data:
+        for size, t in d["endpoints"]["spread"].items():
+            changes = " | ".join(change(t, k) for k in ("cycle", "alloc_only", "read", "map", "unmap"))
+            lines.append(f"| {LABELS[d['directory']]} | {object_size(size)} | {t['ok']} | {changes} |")
+    lines.append("")
     for d in data:
         directory = d["directory"]
         lines.extend([f"### {LABELS[directory]}", "", samples("span", directory), "",
@@ -157,6 +216,10 @@ def address_tables(data):
     for d in data:
         if "repeat" in d:
             lines.append(f"- {LABELS[d['directory']]} 复测 · {samples('repeat', d['directory'])}")
+    for first, host in FIRST.items():
+        lines.extend(["", f"{LABELS[host]} 首批数据波动较大，整套实验另行重跑。"
+                      "上表统一采用重跑的 12 轮及独立 24 轮，首批可在交互表中另选。"
+                      f"首批 12 轮 · {samples('span', first)}。首批 24 轮 · {samples('repeat', first)}。"])
     lines.extend(["", "## 单次大块申请", "",
                   "按请求大小分别向四个分配器申请一块连续内存。每次只写分散的 128 个字节，包含首尾。"
                   "每格依次给出成功次数、申请加首次写入加释放的中位耗时（µs），以及写入后的 RSS 增量（MiB）。"

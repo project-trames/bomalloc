@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "revision": "88aa5d07a21b6bc28f39b037b17c87f57f21aff5044b504f74b1a65c8df8d567",
+  "revision": "9ed830505dab1842ab7f8c400176331149bfafba2f9d1a78c78b8ba089dfbe12",
   "scripts": "09727743964b3a65f224c2991d08f62f8419d084b550546d2f98b1ba0e26b018",
   "rounds": 12,
   "scale": 4,
@@ -19,25 +19,25 @@
     "hugepages-2048kB/enabled": "always [inherit] madvise never"
   },
   "rustc": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)",
-  "started_utc": "2026-12-24T08:57:21.605411+00:00",
+  "started_utc": "2026-12-24T09:22:05.476467+00:00",
   "binaries": {
     "ordinary": {
-      "allocator-lab": "89d16bffdc9d37da5cbcdaca24195e2f1840252d1ad4cb4f0b2f7d465ed8beb0",
-      "bomalloc-compare": "f04b326a13782e630ff508234ab98345e771659f978b405e36a20300b674ce88"
+      "allocator-lab": "699852c89d06c9062cfa99adae588a527037a8dd2fbb8b4e4040a00acfb072f0",
+      "bomalloc-compare": "512140e04d6d5b4fb549b0fef9408f09210869704cc03c4677de492588cb5ac6"
     },
     "depth3": {
-      "allocator-lab": "668b2d8728a480ce82e4242f7fa4b7598774c292845c44cf3453918003af726c",
-      "bomalloc-compare": "dd9b2e9bef65ddfccd29cbf30ecb2680de5782f153cbd1f12b759cc825a85547"
+      "allocator-lab": "3cf845e0d08fe48d0120ca78added47655938ee1f085964c853c9e9d87f95f73",
+      "bomalloc-compare": "c6d620ed7e27c400f73d08ff25178c224c42380df89f95bbf10b7134fa0ac1d2"
     },
     "default": {
-      "allocator-lab": "1ac2a5608afbcc0481b1a02b7cd672dea0d492b6f85e4d5999bf541dbe77b64d",
-      "bomalloc-compare": "a894ba6f87d6a70a9153f07d46cac97c0c3cbcd920b9adcbb0c952e6d1bd84ef"
+      "allocator-lab": "7a0928671f6a28ed42a2a11b798bd94b32250e45e9ec67d480ca1219d013cb17",
+      "bomalloc-compare": "9911f6c7de681ce156eb28f6629048d01fbb2b9587fb55f8f2b97d8f09503249"
     },
     "depth15": {
-      "allocator-lab": "8504453358b5deca888e68223d29804465ae044f1835e02e74a2f33422762a24",
-      "bomalloc-compare": "69e8813f3ec594cbaf6d0f2d6e5d9da29dba2fe1be476a76cc382b5d0a058fcf"
+      "allocator-lab": "317691b357c0bb406c2aa6df9844ad35baa5e7f3164c7858429854927a32aa8e",
+      "bomalloc-compare": "a78b3185158596297bf7bbbaa29a2c895abb7bf07510d440bc457c0c8fe75a0d"
     }
   },
-  "raw_sha256": "5cc56a4ef0073178bd9b919b0f87ef9f3f476bace2dae7c4d1ce3bd84cd6e19a",
-  "ended_utc": "2026-12-24T08:58:00.349306+00:00"
+  "raw_sha256": "e69474d0d47b06272c7f76c3c207fb95d1eecb37b2aa800e1132ce457e8d9788",
+  "ended_utc": "2026-12-24T09:22:37.128156+00:00"
 }

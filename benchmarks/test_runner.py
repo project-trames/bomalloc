@@ -89,6 +89,18 @@ class LabTests(unittest.TestCase):
         self.assertEqual(summary.counts(rows, 0), "2 / 2 / 1")
         self.assertEqual(summary.counts(rows, 1), "0 / 5 / 0")
 
+    def test_independent_recording_has_same_work_and_distinct_samples(self):
+        earlier = dict.fromkeys(("source_sha256", "runner_sha256", "seed", "rounds",
+                                 "scale", "sqlite", "work", "os", "arch", "cpu", "cpus",
+                                 "os_release", "page_bytes", "rustc", "rustflags", "binary_sha256"), "same")
+        earlier.update(started_utc="01", raw_sha256="first")
+        later = dict(earlier, started_utc="02", raw_sha256="second")
+        evidence.compare_recordings(earlier, later)
+        for change in (dict(work="different"), dict(binary_sha256="different"),
+                       dict(raw_sha256="first"), dict(started_utc="00")):
+            with self.assertRaises(ValueError):
+                evidence.compare_recordings(earlier, dict(later, **change))
+
     def test_wide_decline_is_not_a_timing(self):
         row = dict(group="wide", case="16384", bytes=16 << 30, alloc_ns=400, status="declined")
         span.validate(row, "Linux")
@@ -126,6 +138,21 @@ class LabTests(unittest.TestCase):
         t = evidence.address([a, dict(a, alloc_only_ns=300)])
         self.assertEqual((t["cycle"], t["alloc_only"], t["read"], t["alloc_mad"]), (7, 2, 5, 50))
         self.assertEqual((t["map"], t["collect"], t["unmap"]), (4, 3, 1))
+
+    def test_address_change_pairs_by_round_and_excludes_missing_endpoints(self):
+        def series(i, n):
+            return dict(case="64", round=i, status="ok", objects=100, reads=100,
+                        map_ns=n, cycle_ns=n, alloc_only_ns=n, read_ns=n, unmap_ns=n)
+
+        a = [series(1, 10), series(2, 40), series(3, 8), series(4, 12)]
+        b = [series(2, 40), series(1, 20), series(3, 4), dict(round=4, status="unavailable")]
+        paired = evidence.endpoints(a, b)
+        self.assertEqual(paired["ok"], 3)
+        self.assertEqual(paired["cycle"], [-25, 0, 50])
+        with self.assertRaisesRegex(ValueError, "different work"):
+            evidence.endpoints(a, [dict(b[0], objects=200)] + b[1:])
+        with self.assertRaisesRegex(ValueError, "unmatched rounds"):
+            evidence.endpoints(a, b[:-1])
 
     def test_density_does_not_count_every_page_as_a_write(self):
         n = 32 * 63 * 512

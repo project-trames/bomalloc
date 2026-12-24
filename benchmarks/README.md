@@ -36,9 +36,9 @@ python3 -B benchmarks/experiments/check.py
 cargo run --locked --release -p bomalloc --example cache_access
 ```
 
-The summary command audits the four checked-in CSV files, their
-per-platform reports, cross-platform work, address-space and Linux
-mapping records, and generated tables. The experiments check covers
+The summary command audits the four primary CSV files and the earlier
+macOS pass, their per-platform reports, cross-platform work, address-space
+and Linux mapping records, and generated tables. The experiments check covers
 the ARM64 lab, return masks and directory scaling. Add
 `--verify-source` when checking the measured source revision to confirm
 the allocator, workload and runner hashes. Run without `--check` to
@@ -91,7 +91,7 @@ otherwise stated.
 | resize | 48 B, eight resizes up to 64 KiB and down to 128 B, check preservation |
 | large | 2, 3 and 4 MiB, write one byte per 4096 B, immediate release |
 | large-random | Per worker replace one of six live 1–12 MiB allocations, writing every 4096 B |
-| huge | 17, 24 and 48 MiB, write one byte per 4096 B and free immediately. All exceed bomalloc’s large cache cutoff |
+| huge | 17, 24 and 48 MiB, write one byte per 4096 B and free immediately. These bypass the region cache and may reuse the hosted heap's single spare mapping |
 | remote / striped / shuffled | One free of a previously touched 64-byte block on another thread. Contiguous partitions, round-robin stripes or a seeded global shuffle. Allocation, shuffling and partitioning are outside timing |
 | handoff / fanout / fanin | One to one / one to four / four to one, bounded channels with batches of 64 objects of 64 bytes |
 | ring | Four workers each allocate and release a neighbor's batch |

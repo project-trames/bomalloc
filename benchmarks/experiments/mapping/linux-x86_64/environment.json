@@ -1,13 +1,13 @@
 {
   "schema": 2,
-  "revision": "88aa5d07a21b6bc28f39b037b17c87f57f21aff5044b504f74b1a65c8df8d567",
+  "revision": "9ed830505dab1842ab7f8c400176331149bfafba2f9d1a78c78b8ba089dfbe12",
   "scripts": "09727743964b3a65f224c2991d08f62f8419d084b550546d2f98b1ba0e26b018",
   "rounds": 12,
   "scale": 4,
   "seed": 409627,
   "host": "Linux",
   "arch": "x86_64",
-  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
   "cpus": 2,
   "os_release": "7.0.0-1024-azure",
   "page_bytes": 4096,
@@ -19,25 +19,25 @@
     "hugepages-2048kB/enabled": "always [inherit] madvise never"
   },
   "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
-  "started_utc": "2026-12-24T08:53:42.891872+00:00",
+  "started_utc": "2026-12-24T09:21:59.748689+00:00",
   "binaries": {
     "ordinary": {
-      "allocator-lab": "52ff064c85c67c7db6fce6f3d1e93b7261d900124fe51f29e722cdadd530d45a",
-      "bomalloc-compare": "5a5e8f2d88eafbc865ead482782f162845bcae5a3aed7601e97946ccd4f0422c"
+      "allocator-lab": "609f492834d6bce2db292a1d36ef84e43513e790eb0bb63c7f1d0a0ec17b380a",
+      "bomalloc-compare": "c9fcdac733bf0261239640698980891eeefa2f0305bd617bab2bae10b8bb0e4c"
     },
     "depth3": {
-      "allocator-lab": "9a3da381993d55bfd01cc422bc013bdb1d28935d83a5f78cfdc365fd6ab5a122",
-      "bomalloc-compare": "a6065d17901bca9e10e5bc0dcb5f823830c4c74538378bcbd9f0e9a7d00d1a1b"
+      "allocator-lab": "6d3c554510ef38a599c304f68dec0b5f1f696b4d157b9a290102a449ab87d08f",
+      "bomalloc-compare": "e6dbf05a1e627d640a48b18b29729b5fa4223241e58002888ae08e83f9e28889"
     },
     "default": {
-      "allocator-lab": "e285b058bc217e1b4baa1d9481754e70647557bba646385ad5a6fc5df0ddbcc4",
-      "bomalloc-compare": "bcdc44d7d876de3079bc5a0475164057ab50e81bb4871bd9c0498083c5393a8e"
+      "allocator-lab": "dae7051844049be65c5a433dfb88a4d0e1e75cf89ab1bdf6d28b309a46a864ae",
+      "bomalloc-compare": "fbaea9b46dec293346558f8f3cc047749bcd79de232f17ce5569ef8dac35047c"
     },
     "depth15": {
-      "allocator-lab": "1cf6178264b5019e685f1f606b3fdaf24b9bafa3ccfa06b76a650cc564d855a0",
-      "bomalloc-compare": "33ee754db69f1c28e6068c9862f66a5910b2bf201c12f8a00b6bca984ea00a1f"
+      "allocator-lab": "edae53eb9d0f3d7e9b7b7e8f3640dd71dab67a74196fa64bf108cf867d66a81c",
+      "bomalloc-compare": "17783464df6ddf207a9cbbdb5bd34044493d42b65d69dc0e16295808053fced6"
     }
   },
-  "raw_sha256": "3c6bb38a914d1019dbbde6ea8c8b810c7e3bcddedadc5b4d877da7e913e3dc72",
-  "ended_utc": "2026-12-24T08:55:18.937842+00:00"
+  "raw_sha256": "0a3562f77e5db733ac4d4b87aab49787cc03cb31d1358bb87f930dd495b708e6",
+  "ended_utc": "2026-12-24T09:23:54.221873+00:00"
 }

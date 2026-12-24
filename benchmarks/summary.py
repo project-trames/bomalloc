@@ -21,7 +21,7 @@ PERCENTILES = ("p50_ns", "p95_ns", "p99_ns", "p999_ns")
 def load(directory, check=False):
     root = BASE / directory
     meta = json.loads((root / "environment.json").read_text())
-    if ((meta["os"], meta["arch"]) != PLATFORMS[directory]
+    if ((meta["os"], meta["arch"]) != PLATFORMS[evidence.FIRST.get(directory, directory)]
             or [tuple(case) for case in meta["cases"]] != run.CASES
             or meta.get("schema") != 2 or meta["rounds"] < 4 or meta["rounds"] % 4
             or not meta.get("raw_sha256") or not meta.get("label")):
@@ -75,7 +75,7 @@ def counts(rows, peer):
     return f"{faster} / {len(rows) - faster - slower} / {slower}"
 
 
-def tables(results):
+def tables(results, replicas=()):
     lines = ["# Cross-platform comparisons", "",
              "All counts show **faster / within 5% / slower** for bomalloc. "
              "The ratio is median peer time divided by median bomalloc time. "
@@ -93,6 +93,25 @@ def tables(results):
             section = f"[{data['label']}]({data['directory']}/README.md)" if not i else label
             values = " | ".join(counts(subset, p) for p in range(len(PEERS)))
             lines.append(f"| {section} | {len(subset)} | {values} |")
+    if replicas:
+        lines += ["", "## Repeatability", "",
+                  "A first pass with large dispersion prompted a complete rerun. "
+                  "The main tables use the second pass throughout. The original "
+                  "reports and both passes in the offline chart include every case. "
+                  "No per-case selection or pooling was used. Each pair ran the same "
+                  "executables. The dispersion column is the median relative MAD "
+                  "across 46 throughput cases and four allocators.", "",
+                  "| Recording | Dispersion | vs mimalloc | vs jemalloc | vs System |",
+                  "| --- | ---: | ---: | ---: | ---: |"]
+        for earlier in replicas:
+            host = evidence.FIRST[earlier["directory"]]
+            later = next(r for r in results if r["directory"] == host)
+            for label, d in [("first", earlier), ("second", later)]:
+                rows = d["times"]
+                spread = median(x for r in rows for x in r["mad"])
+                groups = " | ".join(counts(rows, p) for p in range(len(PEERS)))
+                lines.append(f"| [{evidence.LABELS[host]} · {label}]({d['directory']}/README.md) "
+                             f"| {spread:.2f}% | {groups} |")
     lines += ["", "## Ratios and paired wins", "",
               "Each cell gives the throughput ratio and the number of rounds "
               "in which bomalloc took less time than the peer. A ratio near "
@@ -121,9 +140,17 @@ def generate(check=False, verify_source=False):
     scripts = {}
     for m, d in zip(meta, data):
         d.update(evidence.load(d["directory"], m, scripts, verify_source))
-    body = json.dumps(data, separators=(",", ":"), allow_nan=False).replace("<", r"\u003c")
+    replicas = []
+    reference = {d["directory"]: m for m, d in zip(meta, data)}
+    for first, host in evidence.FIRST.items():
+        m, d = load(first, check)
+        evidence.compare_recordings(m, reference[host])
+        d.update(evidence.load(first, m, scripts, verify_source))
+        d["label"] += " · 首批留样"
+        replicas.append(d)
+    body = json.dumps([*data, *replicas], separators=(",", ":"), allow_nan=False).replace("<", r"\u003c")
     html = (HERE / "viewer.html.in").read_text().replace("__RECORDINGS__", body)
-    for path, content in [(BASE / "tables.md", tables(data)), (BASE / "index.html", html),
+    for path, content in [(BASE / "tables.md", tables(data, replicas)), (BASE / "index.html", html),
                           (evidence.HERE / "address.md", evidence.address_tables(data)),
                           (evidence.HERE / "mapping.md", evidence.mapping_tables(data))]:
         if check:
@@ -131,9 +158,10 @@ def generate(check=False, verify_source=False):
                 raise ValueError(f"regenerate {path}")
         else:
             path.write_text(content)
-    print(f"Verified {len(data)} environments, {len(run.CASES)} cases and "
-          f"{len(data) * len(run.CASES) * len(run.NAMES) * meta[0]['rounds']} comparison samples"
-          " plus address-space, replication and Linux mapping trials")
+    samples = len(run.CASES) * len(run.NAMES) * meta[0]["rounds"]
+    print(f"Verified {len(data)} environments, {len(run.CASES)} cases, "
+          f"{len(data) * samples} primary samples and {len(replicas) * samples} repeat samples"
+          " plus address-space and Linux mapping trials")
 
 
 if __name__ == "__main__":

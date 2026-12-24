@@ -20,6 +20,7 @@ footer{font-size:13px;margin-top:16px;line-height:1.9;color:var(--mid)}[hidden]{
 .series td{border-top:2px solid var(--line)}
 .value{display:inline-block;text-align:right;min-width:85px;position:relative;isolation:isolate}
 .value i{position:absolute;inset:0 auto 0 0;background:#d8eee9;z-index:-1;border-radius:3px}
+.quartiles{display:block;color:var(--mid);font-size:12px}
 .empty{color:var(--red);font-weight:600}
 @media(max-width:660px){.switches{width:100%;display:grid;grid-template-columns:repeat(3,1fr)}.switches button{padding:8px 4px}.tools label{flex:1 1 135px}#detail select,#detail input{max-width:100%}}
 @media(max-width:660px){main{padding:18px 12px}.tools{gap:8px}.tools label:first-child{flex-basis:100%;min-width:0}.badges{gap:14px;padding:14px 12px}.badge b{font-size:23px}.switches button{font-size:14px}.track{width:80px}td,th{padding:9px}.stack{flex-basis:100%}#detail>*{flex:1}table{font-size:13px}.hint{display:block;font-size:12px;color:var(--mid);text-align:right;padding:6px 12px}}
@@ -53,7 +54,7 @@ footer{font-size:13px;margin-top:16px;line-height:1.9;color:var(--mid)}[hidden]{
     <select id="sort" aria-label="排序"><option value="0">按测试顺序</option><option value="1">优先看落后项</option><option value="-1">优先看领先项</option></select>
     <input type="search" id="query" aria-label="筛选场景名称" placeholder="搜索场景，例如 mixed">
     <select id="metric" aria-label="内存指标" hidden><option value="rss">驻留内存 RSS</option><option value="footprint">物理内存占用</option></select>
-    <select id="phase" aria-label="地址跨度测量阶段" hidden><option value="reuse">复用和读写 · ns</option><option value="setup">映射与回收 · µs</option></select>
+    <select id="phase" aria-label="地址跨度测量阶段" hidden><option value="reuse">复用和读写 · ns</option><option value="setup">映射与回收 · µs</option><option value="paired">128 MiB → 1 TiB 同轮变化</option></select>
   </div>
   <div class="panel">
     <div id="totals" class="badges" aria-live="polite"></div>
@@ -92,6 +93,16 @@ function ratioBar(v) {
   return '<span class="ratio '+cl(v)+'"><span class="track"><i style="left:'+start+'%;width:'+w+'%"></i></span><b>'+v.toFixed(2)+'×</b></span>';
 }
 function spreadTable(d, batch, rounds) {
+  if(el("phase").value==="paired"){
+    const pct=v=>Math.abs(v)<.05?"0.0%":(v>0?"+":"")+v.toFixed(1)+"%";
+    const delta=v=>v?'<strong>'+pct(v[1])+'</strong><span class="quartiles">'+pct(v[0])+' 至 '+pct(v[2])+'</span>':"—";
+    const cols=["对象","周期","纯分配","跨段读","准备","解除映射","配对轮数"];
+    const html=Object.entries(d.endpoints[batch])
+      .filter(([size])=>el("stride").value==="all"||el("stride").value===size)
+      .map(([size,t])=>row([sizeName(size),...["cycle","alloc_only","read","map","unmap"].map(k=>delta(t[k])),ticks(t,rounds)])).join("");
+    const caption="每轮比较 1 TiB 与 128 MiB 的耗时变化，正值表示耗时增加。上行是各轮变化率的中位数，下行是第 25 至第 75 百分位。只统计两个端点都成功的轮次。准备包含地址预留、启用和预触碰。";
+    return {cols,html,caption};
+  }
   const setup = el("phase").value==="setup";
   const cols = setup
     ? ["对象 · 跨度","准备 µs","归还段 µs","解除映射 µs","RSS 增量 MiB","成功轮数"]
@@ -231,6 +242,7 @@ function draw(){
     html=d.latency.map(r=>[0,p+1].map(i=>row([r.threads+" 线程",i?other:"bomalloc",...r.ns[i].map(n2)])).join("")).join("");
     caption="单位为 ns。每 32 次替换采样一次，每列取各进程分位数的中位数。结果包含读钟开销，零表示低于时钟分辨率。";
   }
+  if(d.directory.startsWith("windows") && (wide || mem || spread && el("phase").value==="setup"))caption+=" Windows 使用进程工作集作为 RSS 指标。";
   el("caption").textContent=caption;
   el("cols").innerHTML="<tr>"+cols.map(c=>'<th scope="col">'+c+"</th>").join("")+"</tr>";
   el("rows").innerHTML=html;

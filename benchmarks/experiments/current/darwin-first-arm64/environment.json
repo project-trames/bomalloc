@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "groups": [
+    "roles",
+    "huge",
+    "order",
+    "line",
+    "remote",
+    "packets",
+    "layout"
+  ],
+  "seed": 409627,
+  "rounds": 12,
+  "scale": 4,
+  "source_sha256": "9ed830505dab1842ab7f8c400176331149bfafba2f9d1a78c78b8ba089dfbe12",
+  "runner_sha256": "9f2d24576537adc90a3811b987a427ef1776c692c264a7685c798f0c443813f3",
+  "binary_sha256": {
+    "counts": "5c5398f4bfbff6c25dedd5903ad05dc190a6db9459d52ae05f12f6c6ac7114f5",
+    "lab": "c98f3ee1bf87db5c7626a116b99f0e4a2d04820f228831058b3332da1141a335"
+  },
+  "cpu": "Apple M6",
+  "os": "Darwin",
+  "arch": "arm64",
+  "os_release": "27.0.0",
+  "cpus": 12,
+  "page_bytes": 16384,
+  "started_utc": "2026-12-24T09:18:01.885830+00:00",
+  "rustflags": "",
+  "rustc": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)",
+  "samples_sha256": "f3f302a96a663817d3b07e2720a787015af3a7588d9dfc97fdd3cf3727d5122f",
+  "ended_utc": "2026-12-24T09:19:10.805738+00:00"
+}

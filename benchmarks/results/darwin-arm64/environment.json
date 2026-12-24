@@ -3,7 +3,7 @@
   "label": "macOS ARM64 (Apple M6)",
   "os": "Darwin",
   "arch": "arm64",
-  "started_utc": "2026-12-24T08:49:01.167742+00:00",
+  "started_utc": "2026-12-24T09:23:58.052424+00:00",
   "cpu": "Apple M6",
   "libc": [
     "",
@@ -242,15 +242,15 @@
       4
     ]
   ],
-  "source_sha256": "88aa5d07a21b6bc28f39b037b17c87f57f21aff5044b504f74b1a65c8df8d567",
+  "source_sha256": "9ed830505dab1842ab7f8c400176331149bfafba2f9d1a78c78b8ba089dfbe12",
   "runner_sha256": "156e8b89a960ea51473826be1feeaf8b64068dbc2e8053b77ec452ed6c9cdd1a",
   "binary_sha256": {
-    "bomalloc-compare": "ab1ac67b93538e407ea06993d3182647741a0d0028331569bc9becb151c9c391",
-    "c-api": "3e46ec5a5ffaac0d826c54a96a024a2e7641f09a534a9b1c373f24cf631da8df",
-    "app-bo": "8a57ecbfd701564b5596e9aa61895b88974511afa02eafdc46e45237c0ca5a29",
+    "bomalloc-compare": "bfe210da4015e0f71ac208e4132dccace107790c0a3ecb52733709b3e9b4d972",
+    "c-api": "da440b963c8f0edd4f72e98b90590038447d15548f94fc35546c2ab1915553f8",
+    "app-bo": "132985892a079916fec64cfdc7bc82064c5c652a1b8bbcd7b1f98714118de3b0",
     "app-mi": "b5a55fec2866411484b7664dba2416bb6de1f21122bf7eb8fc5b1bfc1b08bb92",
     "app-je": "455aaea92315a05bd196c61c1b2231e414b9b2eeb5603f591340404a063ca476",
     "app-sys": "419a64231e227e6b902693268b7ab8b858d7ffcaae51bc3aa1668ac25c83445f"
   },
-  "raw_sha256": "24dafdf4cfc52818e525ed707f2b5ceb26c81ea1fef69a7ecd7e55de272aa75e"
+  "raw_sha256": "b2db65a7ed3ee80f7415f36305f465157d7d655c42f63ee783428b2268467897"
 }

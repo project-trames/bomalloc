@@ -12,11 +12,11 @@
   "seed": 409627,
   "rounds": 12,
   "scale": 4,
-  "source_sha256": "88aa5d07a21b6bc28f39b037b17c87f57f21aff5044b504f74b1a65c8df8d567",
+  "source_sha256": "9ed830505dab1842ab7f8c400176331149bfafba2f9d1a78c78b8ba089dfbe12",
   "runner_sha256": "9f2d24576537adc90a3811b987a427ef1776c692c264a7685c798f0c443813f3",
   "binary_sha256": {
-    "counts": "cf5a595f69ddad6703d835fae13e4d508ca79a1d60ac25f58be37ba1a9a966f0",
-    "lab": "30908b7f438d08cea82531bbb0ca6ec793e11c670f9837a94506e0452cde6fe4"
+    "counts": "5c5398f4bfbff6c25dedd5903ad05dc190a6db9459d52ae05f12f6c6ac7114f5",
+    "lab": "c98f3ee1bf87db5c7626a116b99f0e4a2d04820f228831058b3332da1141a335"
   },
   "cpu": "Apple M6",
   "os": "Darwin",
@@ -24,9 +24,9 @@
   "os_release": "27.0.0",
   "cpus": 12,
   "page_bytes": 16384,
-  "started_utc": "2026-12-24T08:50:58.037068+00:00",
+  "started_utc": "2026-12-24T09:25:41.346207+00:00",
   "rustflags": "",
   "rustc": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)",
-  "samples_sha256": "14f2f4f5b4d54e5c58fda3c1a213b4acb218bc93661359bf6b253483f624fce8",
-  "ended_utc": "2026-12-24T08:52:05.905539+00:00"
+  "samples_sha256": "c9a64e467b470b56219ff61e2a70a8dde750e7f37daeaa687d25fa678f088bdc",
+  "ended_utc": "2026-12-24T09:26:47.837251+00:00"
 }

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": "88aa5d07a21b6bc28f39b037b17c87f57f21aff5044b504f74b1a65c8df8d567",
+  "revision": "9ed830505dab1842ab7f8c400176331149bfafba2f9d1a78c78b8ba089dfbe12",
   "scripts": "48736e7c49ba0230d3890720c10acbb3aa98de1bf7cbe0dce422b756b133bdd4",
   "rounds": 12,
   "seed": 409627,
@@ -12,8 +12,8 @@
   "page_bytes": 16384,
   "rustflags": "",
   "rustc": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)",
-  "started_utc": "2026-12-24T08:50:40.502695+00:00",
-  "binary": "0d09aab01c6de26acb54c65739ffab3d12044b9cc61db13520bc802d5ce3b543",
-  "raw_sha256": "f8636a549bccd0b3a00d1749accf0e2ee5bb5f820bb025a0d2ae787b3fc5ddd0",
-  "ended_utc": "2026-12-24T08:50:51.086426+00:00"
+  "started_utc": "2026-12-24T09:25:34.673419+00:00",
+  "binary": "5a68f8eb99d96d11ac18e211d0ff8cefdfd7247cb99540ec6e3fdeb06aec7367",
+  "raw_sha256": "7d42ad5047b1938caebfae834a674c6bd1ab18cbb4d19de6052517efb650be42",
+  "ended_utc": "2026-12-24T09:25:41.244567+00:00"
 }
