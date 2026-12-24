@@ -72,6 +72,21 @@ return. The freestanding script links the same exercise for ARM64 and
 x86-64 without a global allocator. These files test linking only. The host
 test harness executes the exercise.
 
+## Page storage and placement
+
+`Arena::try_zeroed_pages(count, align)` returns an owned [PageRun](crates/bomalloc-core/src/run.rs).
+Both arguments are in units of 4 KiB. The run dereferences to a byte slice
+and can split at page boundaries. Each piece releases independently without
+writing a free-list link to the pages. The embedding still owns any device
+pins, mapping lifetime and physical contiguity requirements.
+
+A scheduler can supply a logical domain with `Local::set_locality`,
+`Arena::try_zeroed_pages_in` or `GLOBAL.set_thread_locality`. In C,
+`bo_thread_set_locality(-1)` clears the preference. Switching domains
+flushes that context. A custom source can implement `acquire_segment` to
+choose backing. The [placement policy](docs/ownership.md#placement)
+allows fallback across domains and leaves physical placement to the source.
+
 ## Layout
 
 | Request | Storage |

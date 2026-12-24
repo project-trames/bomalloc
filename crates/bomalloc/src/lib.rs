@@ -13,7 +13,9 @@
 //! [`Arena`] with [`OsSource`] and keep a [`Local`] per worker instead.
 
 mod os;
-pub use bomalloc_core::{Advice, Arena, BufferedLocal, CachedSource, Local, SegmentSource};
+pub use bomalloc_core::{
+    Advice, Arena, BufferedLocal, CachedSource, Local, PageRun, SegmentSource,
+};
 
 pub use os::OsSource;
 use std::alloc::{GlobalAlloc, Layout};
@@ -55,6 +57,13 @@ impl BoGlobalAllocator {
     /// latency but retains more memory until explicit collection.
     pub fn set_thread_automatic_collection(&self, enabled: bool) {
         with_local(|local| local.set_automatic_collection(enabled));
+    }
+
+    /// Prefer segments tagged with this logical domain on the calling
+    /// thread. Changing domains flushes local storage. The OS decides
+    /// physical placement. This does not bind CPUs or migrate live data.
+    pub fn set_thread_locality(&self, locality: Option<u32>) {
+        with_local(|local| local.set_locality(locality));
     }
 
     /// Release this thread's leases before a long park.

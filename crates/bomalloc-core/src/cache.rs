@@ -278,6 +278,14 @@ unsafe impl<S: SegmentSource, const N: usize> SegmentSource for &CachedSource<S,
         unsafe { self.source.advise(ptr, length, advice) };
     }
 
+    fn acquire_segment(&self, locality: u32) -> Option<NonNull<u8>> {
+        // The segment alignment always bypasses the variable run cache.
+        let ptr = self.source.acquire_segment(locality)?;
+        self.mapped
+            .fetch_add(crate::SEGMENT_SIZE, Ordering::Relaxed);
+        Some(ptr)
+    }
+
     fn acquire(&self, layout: Layout) -> Option<NonNull<u8>> {
         if !selected(layout) {
             return self.separate(layout);

@@ -12,6 +12,7 @@ static void *consume(void *p) {
 int main(void) {
     assert(bo_allocator_abi_version() == BO_ALLOCATOR_ABI_VERSION);
     assert(bo_allocator_initialize() == BO_OK);
+    bo_thread_set_locality(23);
     bo_free(NULL);
     assert(!bo_malloc_usable_size(NULL));
     assert(!bo_malloc(SIZE_MAX));
@@ -33,6 +34,7 @@ int main(void) {
     pthread_t worker;
     assert(!pthread_create(&worker, NULL, consume, p));
     assert(!pthread_join(worker, NULL));
+    bo_thread_set_locality(-1);
     p = bo_calloc(4096, 2);
     assert(p);
     for (int i = 0; i < 8192; ++i) assert(!((unsigned char *)p)[i]);

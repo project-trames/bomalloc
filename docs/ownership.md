@@ -21,6 +21,25 @@ Directory traversal is linear in the segments visited. Lookup of a pooled
 object's segment uses a mask preserving pointer provenance. The two
 operations have different costs.
 
+## Placement
+
+The caller can associate a context with a logical domain, such as a NUMA
+node or a cluster sharing a cache. The domain tag is immutable between
+segment creation and release. A tagged request first tries available
+matching segments, then new backing from `SegmentSource::acquire_segment`.
+If charged bytes would exceed the arena limit or the source declines, it
+can use spare space in any domain before trying ordinary backing. The
+counter rolls back failed requests. No fixed-size table limits domain IDs.
+
+Changing the preference flushes held leases, outgoing batches and bins.
+While a preference is set, private reuse bins stay closed. The context
+uses leases and remote batches directly, avoiding a tag lookup on every
+return in the default configuration. A lease obtained on fallback can keep serving requests until relinquished. Untagged requests
+can use any segment. Direct allocations bypass this selection. The OS
+source does not pin threads, discover topology or request physical binding.
+The tag records the caller's preference when creating the segment.
+Use separate arenas and backing sources for isolation.
+
 ## Slice ownership
 
 The visitor holds the right to assign free territory. Transferring this right
@@ -84,6 +103,14 @@ start closed again. Other threads cannot reclaim unpublished blocks.
 Ordinary and batched locals compile without these lists.
 
 ## Page runs and direct requests
+
+An owned `PageRun` takes the page path even for one logical page. A run
+starts zeroed, spans up to 504 pages in one segment and cannot outlive its
+arena. Splitting changes the two owners' bounds without changing the page
+map. Dropping each owner returns only its own pages. No link is written to
+their contents at return. Once published, the memory may immediately be
+reassigned, discarded or unmapped. Any external references must be gone
+before return.
 
 A page return sets bits with release RMWs. Each word can be consumed as
 soon as it is published. Unpublished pages still pin the segment. The
@@ -181,5 +208,5 @@ For local verification with a nightly toolchain and Miri installed:
 
 ```sh
 cargo test --locked --release --test loom
-MIRIFLAGS=-Zmiri-strict-provenance cargo miri test --locked --test concurrent --test behavior --test reuse --test batch --test advice --test cache --test buffer
+MIRIFLAGS=-Zmiri-strict-provenance cargo miri test --locked --test concurrent --test behavior --test reuse --test batch --test advice --test cache --test buffer --test runs --test locality
 ```

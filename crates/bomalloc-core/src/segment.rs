@@ -13,6 +13,7 @@ use crate::{PAGE_SIZE, SEGMENT_SIZE, SLICE_SIZE};
 
 pub(crate) struct Header {
     pub next: AtomicPtr<Header>,
+    locality: Option<u32>,
     leases: AtomicU64,
     pages: Returns,
     advising: AtomicBool,
@@ -163,7 +164,7 @@ impl Bin {
     }
 
     #[inline(always)]
-    pub fn take(&mut self, pages: u8, limit: u8) -> Option<NonNull<u8>> {
+    pub fn take(&mut self, pages: u8, limit: u8, locality: Option<u32>) -> Option<NonNull<u8>> {
         if let Some(ptr) = NonNull::new(self.first) {
             debug_assert_eq!(pages, self.pages);
             // SAFETY: put initialized the link. We own every cached block.
@@ -171,7 +172,9 @@ impl Bin {
             self.room += 1;
             Some(ptr)
         } else {
-            self.room = limit;
+            // Tagged contexts use their leases and batches directly. This
+            // avoids checking a segment tag on every buffered return.
+            self.room = if locality.is_none() { limit } else { 0 };
             self.pages = pages;
             None
         }
@@ -226,13 +229,14 @@ pub(crate) struct Visit {
 
 impl Visit {
     // SAFETY: raw is a fresh allocation of SEGMENT_LAYOUT.
-    pub unsafe fn init(raw: NonNull<u8>) -> Self {
+    pub unsafe fn init(raw: NonNull<u8>, locality: Option<u32>) -> Self {
         let base = raw.cast::<Header>();
         // Build the slot array in place to keep kernel stack usage bounded.
         let p = base.as_ptr();
         // SAFETY: all fields are initialized before external publication.
         unsafe {
             (&raw mut (*p).next).write(AtomicPtr::new(p));
+            (&raw mut (*p).locality).write(locality);
             (&raw mut (*p).leases).write(AtomicU64::new(0));
             (&raw mut (*p).pages).write(Returns::new());
             (&raw mut (*p).advising).write(AtomicBool::new(false));
@@ -273,6 +277,11 @@ impl Visit {
             // Published to other visitors by the guard's release store.
             header.advising.store(true, Ordering::Relaxed);
         }
+    }
+
+    pub fn locality(&self) -> Option<u32> {
+        // SAFETY: a live visitor pins this immutable publication tag.
+        unsafe { self.base.as_ref().locality }
     }
 
     pub fn into_base(self) -> NonNull<Header> {

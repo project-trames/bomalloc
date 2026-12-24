@@ -28,6 +28,8 @@ size_t bo_malloc_usable_size(void *pointer);
 
 /* The default is enabled. Zero suppresses sweeps during free bursts on this thread. */
 void bo_thread_set_automatic_collection(int enabled);
+/* Logical segment preference only. A negative value clears the preference. */
+void bo_thread_set_locality(int32_t domain);
 void bo_thread_flush(void);
 size_t bo_collect(void);
 size_t bo_reserved_bytes(void);

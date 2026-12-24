@@ -88,6 +88,13 @@ fn static_grant_can_be_recycled_between_arenas_and_retyped() {
             current.deallocate(b, run);
         }
         owner.flush();
+        let mut pages = current.try_zeroed_pages(2, 2).unwrap();
+        let tail = pages.split_off(1).unwrap();
+        assert_eq!(tail[0], 0);
+        pages[0] = 0x51;
+        drop(tail);
+        assert_eq!(pages[0], 0x51);
+        drop(pages);
         assert_eq!(current.collect(), 0);
         unsafe {
             assert_eq!(a.as_ptr().read(), 17);

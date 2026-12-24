@@ -18,11 +18,13 @@ mod class;
 mod directory;
 mod pages;
 mod protocol;
+mod run;
 mod segment;
 mod slot;
 
 pub use arena::{Advice, Arena, BufferedLocal, Local, SegmentSource};
 pub use cache::CachedSource;
+pub use run::PageRun;
 
 /// Size and alignment of the backing allocation for pooled requests.
 pub const SEGMENT_SIZE: usize = 2 * 1024 * 1024;

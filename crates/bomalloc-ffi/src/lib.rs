@@ -188,6 +188,11 @@ pub extern "C" fn bo_thread_set_automatic_collection(enabled: i32) {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn bo_thread_set_locality(domain: i32) {
+    Heap.set_thread_locality(u32::try_from(domain).ok());
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn bo_thread_flush() {
     Heap.flush()
 }

@@ -31,7 +31,9 @@ pub enum Advice {
 ///
 /// For every successful nonzero request the source must provide a disjoint,
 /// writable allocation of at least the requested size and alignment. It must
-/// remain at a stable address until released with the same layout. Shared
+/// remain at a stable address until released with the same layout. The
+/// source must not access the allocation while it is lent out except in
+/// explicitly advised subranges during callbacks. Shared
 /// implementations must allow calls from different contexts, including
 /// release on a different thread. A source must not unwind or recursively
 /// call the arena it backs.
@@ -52,6 +54,14 @@ pub unsafe trait SegmentSource {
 
     /// Obtain uninitialized storage, or return `None` without side effects.
     fn acquire(&self, layout: Layout) -> Option<NonNull<u8>>;
+
+    /// Request a 2 MiB segment with 2 MiB alignment in a preferred
+    /// allocation domain. The caller chooses logical IDs, for example a
+    /// NUMA node. Default sources rely on the issuing context's placement.
+    /// A source may decline. Return with the normal segment layout.
+    fn acquire_segment(&self, _locality: u32) -> Option<NonNull<u8>> {
+        self.acquire(SEGMENT)
+    }
 
     /// Return backing storage.
     ///
@@ -115,6 +125,7 @@ impl<S: SegmentSource> Arena<S> {
             hot: [const { None }; CLASSES],
             bins: [const { segment::Bin::new() }; N],
             hint: 0,
+            locality: None,
             pending: segment::Pending::new(batch),
             returns: 0,
             threshold: 0,
@@ -126,7 +137,7 @@ impl<S: SegmentSource> Arena<S> {
         self.reserved.load(Ordering::Relaxed)
     }
 
-    fn acquire(&self, layout: Layout) -> Option<NonNull<u8>> {
+    fn acquire(&self, layout: Layout, locality: Option<u32>) -> Option<NonNull<u8>> {
         let n = layout.size();
         // This counter conveys no ownership, only a numeric limit.
         let mut old = self.reserved();
@@ -142,7 +153,13 @@ impl<S: SegmentSource> Arena<S> {
                 Err(actual) => old = actual,
             }
         }
-        let result = self.source.acquire(layout);
+        let result = match locality {
+            Some(node) => {
+                debug_assert_eq!(layout, SEGMENT);
+                self.source.acquire_segment(node)
+            }
+            None => self.source.acquire(layout),
+        };
         if result.is_none() {
             self.reserved.fetch_sub(n, Ordering::Relaxed);
         }
@@ -158,26 +175,84 @@ impl<S: SegmentSource> Arena<S> {
     fn pooled<T>(
         &self,
         hint: &mut usize,
+        locality: Option<u32>,
         mut request: impl FnMut(&mut Visit) -> Option<T>,
     ) -> Option<T> {
-        let mut pending = AdviceList::new();
-        if let Some(value) = self.directory.find(hint, |visit| {
-            let result = request(visit)?;
-            if S::ADVISE {
-                visit.schedule(&mut pending, Advice::Reuse);
-            }
-            Some(result)
-        }) {
+        let mut find = |preferred: Option<u32>| {
+            let mut pending = AdviceList::new();
+            let value = self.directory.find(hint, |visit| {
+                if preferred.is_some() && visit.locality() != preferred {
+                    return None;
+                }
+                let result = request(visit)?;
+                if S::ADVISE {
+                    visit.schedule(&mut pending, Advice::Reuse);
+                }
+                Some(result)
+            })?;
             pending.run(&self.source, Advice::Reuse);
+            Some(value)
+        };
+        if let Some(value) = find(locality) {
             return Some(value);
         }
-        let raw = self.acquire(SEGMENT)?;
+        // Try fresh local backing before taking another domain's spare
+        // space. Only a quota or source miss enables cross-domain reuse.
+        let (raw, tag) = match self.acquire(SEGMENT, locality) {
+            Some(raw) => (raw, locality),
+            None if locality.is_some() => {
+                if let Some(value) = find(None) {
+                    return Some(value);
+                }
+                (self.acquire(SEGMENT, None)?, None)
+            }
+            None => return None,
+        };
         // SAFETY: the source supplied an exclusive aligned segment.
-        let mut new = unsafe { Visit::init(raw) };
+        let mut new = unsafe { Visit::init(raw, tag) };
         let result = request(&mut new);
         *hint = self.next_shard.fetch_add(1, Ordering::Relaxed) % crate::directory::SHARDS;
         self.directory.push(*hint, new);
         result
+    }
+
+    /// Reserve and zero an exclusively owned run of 4 KiB logical pages.
+    /// Both arguments are in pages. Alignment must be a power of two.
+    /// A run fits within a single segment, up to 504 pages with unit
+    /// alignment. Even one page uses external occupancy bits instead of
+    /// a small-object lease. This makes no promise about physical frames.
+    pub fn try_zeroed_pages(&self, count: usize, align: usize) -> Option<crate::PageRun<'_, S>> {
+        self.try_zeroed_pages_in(count, align, None)
+    }
+
+    /// Like [`Self::try_zeroed_pages`] with a preferred segment domain.
+    /// The preference is advisory. It is not an isolation boundary.
+    pub fn try_zeroed_pages_in(
+        &self,
+        count: usize,
+        align: usize,
+        locality: Option<u32>,
+    ) -> Option<crate::PageRun<'_, S>> {
+        const TOTAL: usize = SEGMENT_SIZE / crate::PAGE_SIZE;
+        const HEADER: usize = crate::SLICE_SIZE / crate::PAGE_SIZE;
+        // The first usable aligned index is max(HEADER,align) because
+        // both are powers of two. Reject impossible layouts before growth.
+        if count == 0
+            || !align.is_power_of_two()
+            || align >= TOTAL
+            || count > TOTAL - HEADER.max(align)
+        {
+            return None;
+        }
+        let mut hint = 0;
+        let mut attempt = || self.pooled(&mut hint, locality, |v| v.pages(count, align));
+        let base = attempt().or_else(|| {
+            self.collect();
+            attempt()
+        })?;
+        // SAFETY: the reservation pins the whole run and reuse advice
+        // has completed before initialization begins.
+        Some(unsafe { crate::PageRun::zeroed(self, base, count) })
     }
 
     /// Allocate without retaining a local cache. Zero size returns `None`.
@@ -246,12 +321,28 @@ pub struct Local<'a, S: SegmentSource, const N: usize = 0> {
     arena: &'a Arena<S>,
     hot: [Option<Lease>; CLASSES],
     hint: usize,
+    locality: Option<u32>,
     pending: segment::Pending,
     returns: usize,
     threshold: usize,
 }
 
 impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
+    /// Prefer existing segments in a logical allocation domain, then
+    /// request a new segment there. Fall back to any segment on pressure.
+    /// Changing preference publishes all currently held blocks and leases.
+    /// This affects segment selection, not direct allocations, thread
+    /// placement or the ownership of live objects. While a preference is
+    /// set, buffered locals use leases and batching without reuse bins.
+    /// None removes the hint.
+    pub fn set_locality(&mut self, locality: Option<u32>) {
+        if self.locality != locality {
+            self.flush();
+            self.locality = locality;
+            self.hint = 0;
+        }
+    }
+
     /// Enable collection after a sustained burst of pooled returns
     /// without local refills. This may call the underlying source during
     /// a deallocation. The default is explicit or pressure-only collection.
@@ -294,7 +385,9 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
         match route(layout) {
             Route::Small(class) => {
                 if N != 0 {
-                    if let Some(ptr) = self.bins[class.index].take(0, BIN_DEPTH as u8) {
+                    if let Some(ptr) =
+                        self.bins[class.index].take(0, BIN_DEPTH as u8, self.locality)
+                    {
                         return Some(ptr);
                     }
                     return self.refill_small(class, layout);
@@ -302,9 +395,11 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
                 self.take_small(class, layout)
             }
             Route::Pages { count, align: 1 } if N != 0 && count <= MAX_PAGES => {
-                if let Some(ptr) =
-                    self.bins[CLASSES + count - 2].take(count as u8, (BIN_DEPTH / count) as u8)
-                {
+                if let Some(ptr) = self.bins[CLASSES + count - 2].take(
+                    count as u8,
+                    (BIN_DEPTH / count) as u8,
+                    self.locality,
+                ) {
                     return Some(ptr);
                 }
                 self.miss(layout)
@@ -357,14 +452,17 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
         match route {
             Route::Small(class) => self.refill(class),
             Route::Pages { count, align } => {
-                self.arena.pooled(&mut self.hint, |v| v.pages(count, align))
+                self.arena
+                    .pooled(&mut self.hint, self.locality, |v| v.pages(count, align))
             }
-            Route::Direct => self.arena.acquire(layout),
+            Route::Direct => self.arena.acquire(layout, None),
         }
     }
 
     fn refill(&mut self, class: Class) -> Option<NonNull<u8>> {
-        let mut lease = self.arena.pooled(&mut self.hint, |v| v.lease(class))?;
+        let mut lease = self
+            .arena
+            .pooled(&mut self.hint, self.locality, |v| v.lease(class))?;
         let ptr = lease.take(class);
         self.hot[class.index] = Some(lease);
         NonNull::new(ptr)
