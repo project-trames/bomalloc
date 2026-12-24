@@ -21,6 +21,17 @@ fn parts(mut start: usize, count: usize, mut visit: impl FnMut(usize, u64)) {
     }
 }
 
+// Iterate coalesced groups. Group zero is always reserved.
+pub(crate) fn runs(mut mask: u64, mut visit: impl FnMut(usize, usize)) {
+    while mask != 0 {
+        let start = mask.trailing_zeros();
+        let count = (mask >> start).trailing_ones();
+        debug_assert_ne!(start, 0);
+        mask &= !(((1u64 << count) - 1) << start);
+        visit(start as usize, count as usize);
+    }
+}
+
 pub(crate) struct Returns([AtomicU64; WORDS]);
 
 impl Returns {
@@ -44,7 +55,7 @@ pub(crate) struct Map {
 }
 
 impl Map {
-    pub fn new() -> Self {
+    pub const fn new() -> Self {
         let mut words = [0; WORDS];
         words[0] = 0xff; // Permanent header in slice zero.
         Self {

@@ -19,11 +19,19 @@ independent limits. Allocation during TLS teardown uses the same arena.
 
 The hosted allocator can coalesce up to 16 remote returns or 16 KiB
 per thread. The explicit core opts in with `Arena::local_batched()`.
-Collection also advises whole idle slices inside pinned segments. It
-cannot take another active thread's leases. Direct allocations in the
-hosted heap may reuse one mapping per size bucket from 1.5 to 8 MiB,
-up to 24.5 MiB retained in total until collection. The explicit
-`OsSource` does not cache direct mappings.
+Collection advises whole idle slices inside pinned segments. It cannot take
+another active thread's leases. After sustained pooled frees without a
+refill, the hosted allocator can also collect during deallocation. Disable
+this per thread with `GLOBAL.set_thread_automatic_collection(false)` or
+`bo_thread_set_automatic_collection(0)` when release latency is critical.
+Explicit arenas enable this behavior with `Local::with_automatic_collection()`.
+
+Hosted large allocations above 1 MiB through 16 MiB with at most 4 KiB
+alignment reuse runs inside two lazily acquired 31.5 MiB regions.
+`GLOBAL.reserved()` includes entire regions even when partially used.
+`GLOBAL.collect()` releases empty regions and advises idle groups.
+`Arena::new(OsSource, limit)` bypasses this cache for exact backing charges.
+See the [retention policy](docs/ownership.md#retention-policy) for details.
 
 `cargo build --release -p bomalloc-ffi` produces shared and static libraries.
 The [C header](include/bomalloc.h) defines a prefixed version 2 ABI. C

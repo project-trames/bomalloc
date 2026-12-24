@@ -12,19 +12,20 @@
 //! All instances use the same arena. For explicit limits create an
 //! [`Arena`] with [`OsSource`] and keep a [`Local`] per worker instead.
 
-mod large;
 mod os;
-pub use bomalloc_core::{Advice, Arena, Local, SegmentSource};
-use large::SharedSource;
+pub use bomalloc_core::{Advice, Arena, CachedSource, Local, SegmentSource};
+
 pub use os::OsSource;
 use std::alloc::{GlobalAlloc, Layout};
 use std::cell::RefCell;
 use std::ptr::{NonNull, null_mut};
 
-static HEAP: Arena<SharedSource> = Arena::new(SharedSource, usize::MAX);
+type SharedSource = &'static CachedSource<OsSource, 2>;
+static SOURCE: CachedSource<OsSource, 2> = CachedSource::new(OsSource);
+static HEAP: Arena<SharedSource> = Arena::new(&SOURCE, usize::MAX);
 
 thread_local! {
-    static CACHE: RefCell<Local<'static, SharedSource>> = const { RefCell::new(HEAP.local_batched()) };
+    static CACHE: RefCell<Local<'static, SharedSource>> = const { RefCell::new(HEAP.local_batched().with_automatic_collection()) };
 }
 
 /// A handle to the shared hosted allocator. Suitable for `#[global_allocator]`.
@@ -49,6 +50,13 @@ fn with_local<R>(f: impl Fn(&mut Local<'_, SharedSource>) -> R) -> R {
 }
 
 impl BoGlobalAllocator {
+    /// Enable or disable collection during a long burst of pooled frees
+    /// on this thread. Enabled by default. Disabling can reduce release
+    /// latency but retains more memory until explicit collection.
+    pub fn set_thread_automatic_collection(&self, enabled: bool) {
+        with_local(|local| local.set_automatic_collection(enabled));
+    }
+
     /// Release this thread's leases before a long park.
     pub fn flush(&self) {
         with_local(|local| local.flush());
@@ -58,13 +66,12 @@ impl BoGlobalAllocator {
     /// Other threads are not stopped. Returns the number of backing bytes released.
     pub fn collect(&self) -> usize {
         self.flush();
-        HEAP.collect() + large::drain()
+        HEAP.collect() + SOURCE.collect()
     }
 
-    /// Snapshot of charged arena bytes plus retained large mappings.
-    /// Excludes alignment and size rounding for live direct requests.
+    /// Snapshot of requested OS mapping bytes including cached regions.
     pub fn reserved(&self) -> usize {
-        HEAP.reserved().saturating_add(large::cached())
+        SOURCE.reserved()
     }
 }
 

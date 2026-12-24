@@ -43,7 +43,9 @@ int main(void) {
     p = bo_realloc(NULL, 0);
     assert(p);
     bo_free(p);
+    bo_thread_set_automatic_collection(0);
     bo_thread_flush();
+    bo_thread_set_automatic_collection(1);
     bo_collect();
     assert(!bo_reserved_bytes());
     return 0;

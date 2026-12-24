@@ -26,6 +26,8 @@ void bo_free(void *pointer);
 /* Guaranteed writable payload length, excluding internal padding. */
 size_t bo_malloc_usable_size(void *pointer);
 
+/* The default is enabled. Zero suppresses sweeps during free bursts on this thread. */
+void bo_thread_set_automatic_collection(int enabled);
 void bo_thread_flush(void);
 size_t bo_collect(void);
 size_t bo_reserved_bytes(void);

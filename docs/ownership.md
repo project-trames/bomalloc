@@ -91,6 +91,45 @@ leases and remote publications may continue on other slices. No live
 object shares an advised range. The full segment can still be released
 regardless of which idle slices were previously discarded.
 
+## Retention policy
+
+An explicit local collects only on request or allocation failure unless
+automatic collection is enabled. A managed local counts the capacity of
+remote small returns and page returns since a refill. The first sweep
+threshold is 8 MiB. It flushes its outgoing chain and visits the arena
+when the heap is at least that large. Subsequent thresholds are the
+larger of 8 MiB and one quarter of charged bytes. This bounds scan
+frequency as live memory grows. The local hot path and other workers'
+leases do not participate. There is no timer or background thread.
+
+This policy trades some deallocation time for lower post-burst residency.
+A worker that allocates continually or goes idle before reaching its
+threshold can retain memory until a later explicit collection. A worker
+can disable automatic collection independently. Direct allocations
+are outside this sweep.
+
+### Large mappings
+
+The hosted heap wraps its OS source in `CachedSource<OsSource, 2>`.
+Two independent regions reuse the same 512-bit page map with 64 KiB
+units. The first eight logical indices are omitted from each mapping
+because the maps are external. Each region can hold 504 units. A visitor
+reserves a run and stores the region index and logical start before
+the payload. The caller's exact layout determines the padding and length.
+Returns use the same release bitmap and pinning rules as ordinary runs.
+A region in use by another visitor is skipped. When all regions are
+busy, full or unavailable, the source maps the single request with
+a prefix marking its independent ownership.
+
+The limit is 63 MiB for the two regions combined, including live runs.
+Independent mappings can exceed that limit. Explicit collection releases
+empty regions and advises whole idle 512 KiB groups in nonempty regions.
+Allocation of an ordinary 2 MiB segment bypasses these regions because
+of its alignment. The global reserved-byte snapshot counts backing
+requests before OS page rounding. A quota on a core arena backed by a
+cached source counts requests into that source. Use an uncached source
+when the backing limit must include all retained storage.
+
 ## Verification boundaries
 
 `tests/loom.rs` compiles the same `src/protocol.rs` as the allocator with
@@ -105,5 +144,5 @@ For local verification with a nightly toolchain and Miri installed:
 
 ```sh
 cargo test --locked --release --test loom
-MIRIFLAGS=-Zmiri-strict-provenance cargo miri test --locked --test concurrent --test behavior --test reuse --test batch --test advice
+MIRIFLAGS=-Zmiri-strict-provenance cargo miri test --locked --test concurrent --test behavior --test reuse --test batch --test advice --test cache
 ```

@@ -13,6 +13,7 @@ fn direct_cache_bounds_reuse_and_concurrent_trim() {
         6 * MIB,
         8 * MIB,
         9 * MIB,
+        15 * MIB,
     ] {
         let l = Layout::from_size_align(size, 64).unwrap();
         unsafe {
@@ -24,15 +25,13 @@ fn direct_cache_bounds_reuse_and_concurrent_trim() {
             Heap.dealloc(b, l);
             let c = Heap.alloc_zeroed(l);
             assert!(!c.is_null());
-            if size <= 8 * MIB {
-                assert_eq!(a, c);
-            }
+            assert_eq!(a, c);
             assert_eq!(c.read(), 0);
             Heap.dealloc(c, l);
         }
     }
-    assert_eq!(Heap.reserved(), 49 * MIB / 2);
-    assert_eq!(Heap.collect(), 49 * MIB / 2);
+    assert_eq!(Heap.reserved(), 63 * MIB / 2);
+    assert_eq!(Heap.collect(), 63 * MIB / 2);
     assert_eq!(Heap.reserved(), 0);
     thread::scope(|scope| {
         for id in 1..=4 {

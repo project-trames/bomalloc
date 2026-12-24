@@ -318,19 +318,14 @@ impl AdviceList {
             let header = unsafe { base.as_ref() };
             let area = unsafe { &*header.territory.get() };
             self.0 = area.next_advice;
-            let mut mask = area.pending;
-            while mask != 0 {
-                let start = mask.trailing_zeros();
-                let count = (mask >> start).trailing_ones();
-                debug_assert_ne!(start, 0);
-                mask &= !(((1u64 << count) - 1) << start);
+            crate::pages::runs(area.pending, |start, count| {
                 // SAFETY: this run covers only complete idle slices. Reuse
                 // runs have not yet been handed to the new requester.
                 unsafe {
-                    let ptr = base.cast::<u8>().add(start as usize * SLICE_SIZE);
-                    source.advise(ptr, count as usize * SLICE_SIZE, kind);
+                    let ptr = base.cast::<u8>().add(start * SLICE_SIZE);
+                    source.advise(ptr, count * SLICE_SIZE, kind);
                 }
-            }
+            });
             // A waiting visitor may retire the segment immediately.
             header.advising.store(false, Ordering::Release);
         }

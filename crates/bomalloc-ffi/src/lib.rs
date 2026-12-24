@@ -175,6 +175,11 @@ pub unsafe extern "C" fn bo_reallocarray(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn bo_thread_set_automatic_collection(enabled: i32) {
+    Heap.set_thread_automatic_collection(enabled != 0);
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn bo_thread_flush() {
     Heap.flush()
 }

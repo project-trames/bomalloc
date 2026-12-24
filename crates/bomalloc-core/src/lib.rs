@@ -13,6 +13,7 @@
 use core::sync::atomic as atomics;
 
 mod arena;
+mod cache;
 mod class;
 mod directory;
 mod pages;
@@ -21,6 +22,7 @@ mod segment;
 mod slot;
 
 pub use arena::{Advice, Arena, Local, SegmentSource};
+pub use cache::CachedSource;
 
 /// Size and alignment of the backing allocation for pooled requests.
 pub const SEGMENT_SIZE: usize = 2 * 1024 * 1024;

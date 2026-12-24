@@ -7,6 +7,10 @@ use crate::class::{CLASSES, Class, Route, route};
 use crate::directory::Directory;
 use crate::segment::{self, AdviceList, Lease, Visit};
 
+// A small heap should not be swept while a worker hands the same
+// objects back and forth. Scale subsequent thresholds with heap size.
+const MIN_SWEEP: usize = 4 * SEGMENT_SIZE;
+
 const SEGMENT: Layout = match Layout::from_size_align(SEGMENT_SIZE, SEGMENT_SIZE) {
     Ok(layout) => layout,
     Err(_) => panic!("invalid segment geometry"),
@@ -40,8 +44,10 @@ pub unsafe trait SegmentSource {
     ///
     /// # Safety
     ///
-    /// The arena exclusively owns this slice-aligned subrange of a live
-    /// segment for this call. The source must not touch adjacent ranges.
+    /// The caller exclusively owns this whole-slice subrange of a live
+    /// allocation obtained with at least slice alignment. The source
+    /// must not touch adjacent ranges. Backing allocations can be larger
+    /// than one segment, for example in a cached source.
     unsafe fn advise(&self, _ptr: NonNull<u8>, _length: usize, _advice: Advice) {}
 
     /// Obtain uninitialized storage, or return `None` without side effects.
@@ -85,23 +91,24 @@ impl<S: SegmentSource> Arena<S> {
 
     /// Create an exclusive cache. Keep it between calls for local reuse.
     pub const fn local(&self) -> Local<'_, S> {
-        Local {
-            arena: self,
-            hot: [const { None }; CLASSES],
-            hint: 0,
-            pending: segment::Pending::new(false),
-        }
+        self.new_local(false)
     }
 
     /// Keep one private chain for consecutive remote returns to a single
     /// slice. Limited to 16 objects or 16 KiB. Flush before parking so
     /// other contexts can reuse them. A plain local publishes immediately.
     pub const fn local_batched(&self) -> Local<'_, S> {
+        self.new_local(true)
+    }
+
+    const fn new_local(&self, batch: bool) -> Local<'_, S> {
         Local {
             arena: self,
             hot: [const { None }; CLASSES],
             hint: 0,
-            pending: segment::Pending::new(true),
+            pending: segment::Pending::new(batch),
+            returns: 0,
+            threshold: 0,
         }
     }
 
@@ -218,9 +225,26 @@ pub struct Local<'a, S: SegmentSource> {
     hot: [Option<Lease>; CLASSES],
     hint: usize,
     pending: segment::Pending,
+    returns: usize,
+    threshold: usize,
 }
 
 impl<S: SegmentSource> Local<'_, S> {
+    /// Enable collection after a sustained burst of pooled returns
+    /// without local refills. This may call the underlying source during
+    /// a deallocation. The default is explicit or pressure-only collection.
+    pub const fn with_automatic_collection(mut self) -> Self {
+        self.set_automatic_collection(true);
+        self
+    }
+
+    /// Change the return-burst collection policy for this local.
+    /// This does not disable explicit collection or retry under pressure.
+    pub const fn set_automatic_collection(&mut self, enabled: bool) {
+        self.returns = 0;
+        self.threshold = if enabled { MIN_SWEEP } else { 0 };
+    }
+
     /// Relinquish all leases without waiting for live objects or producers.
     pub fn flush(&mut self) {
         self.pending.flush();
@@ -258,6 +282,9 @@ impl<S: SegmentSource> Local<'_, S> {
             }
             self.hot[class.index] = None;
         }
+        // Let alternating short bursts reuse the same backing. Only a
+        // sustained run of slow returns should trigger a collection.
+        self.returns = 0;
         self.pending.flush();
         self.slow(route, layout).or_else(|| {
             self.flush();
@@ -335,6 +362,35 @@ impl<S: SegmentSource> Local<'_, S> {
         Some(replacement)
     }
 
+    #[inline(never)]
+    unsafe fn return_non_small(&mut self, ptr: NonNull<u8>, layout: Layout) {
+        // SAFETY: this path receives an entire allocation from the arena.
+        unsafe { self.arena.deallocate(ptr, layout) };
+        if let Route::Pages { count, .. } = route(layout) {
+            self.returned(count * crate::PAGE_SIZE);
+        }
+    }
+
+    #[inline]
+    fn returned(&mut self, bytes: usize) {
+        if self.threshold != 0 {
+            self.returns += bytes;
+            if self.returns >= self.threshold {
+                self.sweep();
+            }
+        }
+    }
+
+    #[inline(never)]
+    fn sweep(&mut self) {
+        self.returns = 0;
+        if self.arena.reserved() >= MIN_SWEEP {
+            self.pending.flush();
+            self.arena.collect();
+        }
+        self.threshold = MIN_SWEEP.max(self.arena.reserved() / 4);
+    }
+
     /// Return a block, reusing its storage immediately if we hold its lease.
     ///
     /// # Safety
@@ -352,9 +408,11 @@ impl<S: SegmentSource> Local<'_, S> {
             }
             // SAFETY: the caller transferred this block and no local
             // lease accepted it. It pins its original slice until drained.
-            return unsafe { self.pending.push(ptr.as_ptr(), class) };
+            unsafe { self.pending.push(ptr.as_ptr(), class) };
+            self.returned(class.stride);
+        } else {
+            // SAFETY: the complete allocation and exact layout match.
+            unsafe { self.return_non_small(ptr, layout) };
         }
-        // SAFETY: the local path did not consume the object.
-        unsafe { self.arena.deallocate(ptr, layout) };
     }
 }
