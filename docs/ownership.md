@@ -63,3 +63,19 @@ The source must provide one contiguous Rust allocation per successful
 request. Kernel integrations must separately handle reentrancy, execution
 context exclusion, frame lifetime, and page table or device pins. The
 allocator does not infer physical ownership from a virtual address.
+
+## Verification boundaries
+
+`tests/loom.rs` compiles the same `src/protocol.rs` as the allocator with
+Loom atomics. It explores two producers and one drain, final release racing
+lease handoff, page returns sharing a word, and a prepend racing removal.
+It uses opaque node identities and tracked cells. It does not simulate a
+whole arena, the source, or the platform's memory manager.
+
+The native and Miri integration tests exercise the real pointer paths.
+For local verification with a nightly toolchain and Miri installed:
+
+```sh
+cargo test --locked --release --test loom
+MIRIFLAGS=-Zmiri-strict-provenance cargo miri test --locked --test concurrent --test behavior
+```

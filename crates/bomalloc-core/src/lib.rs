@@ -10,10 +10,13 @@
 //!
 //! [`Layout`]: core::alloc::Layout
 
+use core::sync::atomic as atomics;
+
 mod arena;
 mod class;
 mod directory;
 mod pages;
+mod protocol;
 mod segment;
 mod slot;
 

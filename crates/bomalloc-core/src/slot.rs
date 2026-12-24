@@ -1,7 +1,8 @@
 //! An active slice has one consumer and arbitrarily many remote producers.
+use crate::protocol;
 use core::cell::UnsafeCell;
 use core::ptr::{self, null_mut};
-use core::sync::atomic::{AtomicPtr, Ordering};
+use core::sync::atomic::AtomicPtr;
 
 use crate::SLICE_SIZE;
 use crate::class::Class;
@@ -46,24 +47,16 @@ impl Slot {
     pub unsafe fn publish(slot: *const Self, block: *mut u8) {
         // SAFETY: the block keeps the entire segment live through publication.
         let head = unsafe { &(*slot).incoming };
-        let mut prior = head.load(Ordering::Relaxed);
-        loop {
-            // SAFETY: every class fits and aligns a pointer. Prior is copied,
-            // never dereferenced. All links are within the same allocation.
+        protocol::send(head, block, |prior| {
+            // SAFETY: every class fits and aligns a pointer. All links
+            // are within the same allocation.
             unsafe { block.cast::<*mut u8>().write(prior) };
-            match head.compare_exchange_weak(prior, block, Ordering::Release, Ordering::Relaxed) {
-                Ok(_) => return,
-                Err(actual) => prior = actual,
-            }
-        }
+        });
     }
 
     // SAFETY: caller holds exclusive access to the consumer state.
     pub unsafe fn drain(&self) {
-        if self.incoming.load(Ordering::Relaxed).is_null() {
-            return;
-        }
-        let mut block = self.incoming.swap(null_mut(), Ordering::Acquire);
+        let mut block = protocol::receive(&self.incoming);
         // SAFETY: the swap hands over a disjoint chain from the producers.
         let state = unsafe { &mut *self.state.get() };
         while !block.is_null() {

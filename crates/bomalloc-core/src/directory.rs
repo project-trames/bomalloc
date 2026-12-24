@@ -3,6 +3,7 @@
 use core::ptr::{NonNull, null_mut};
 use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
+use crate::protocol;
 use crate::segment::{Header, Visit};
 
 pub(crate) const SHARDS: usize = 16;
@@ -33,10 +34,9 @@ impl Shard {
         let base = new.into_base().as_ptr();
         // While next == self visitors skip this unfinished chain. Swap
         // returns the actual predecessor, even if an address was recycled.
-        let previous = self.head.swap(base, Ordering::AcqRel);
         // SAFETY: only this publisher can replace the self link. This is
         // the last access by the publisher without a lease or live object.
-        unsafe { &(*base).next }.store(previous, Ordering::Release);
+        protocol::prepend(&self.head, base, unsafe { &(*base).next });
     }
 }
 
@@ -77,11 +77,7 @@ impl Guard<'_> {
                 break;
             }
             let mut visit = unsafe { Visit::existing(base) };
-            if visit.empty()
-                && link
-                    .compare_exchange(current, next, Ordering::Relaxed, Ordering::Relaxed)
-                    .is_ok()
-            {
+            if visit.empty() && protocol::unlink(link, current, next) {
                 next_link.store(retired, Ordering::Relaxed);
                 retired = current;
             } else {

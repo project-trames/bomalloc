@@ -1,6 +1,7 @@
 //! One occupancy bit per 32 KiB slice, with 4 KiB detail for page runs.
 //! Only the directory visitor mutates Map. Other threads publish page returns.
-use core::sync::atomic::{AtomicU64, Ordering};
+use crate::protocol;
+use core::sync::atomic::AtomicU64;
 
 use crate::{PAGE_SIZE, SEGMENT_SIZE, SLICE_SIZE};
 
@@ -29,7 +30,7 @@ impl Returns {
 
     pub fn publish(&self, start: usize, count: usize) {
         parts(start, count, |word, bits| {
-            self.0[word].fetch_or(bits, Ordering::Release);
+            protocol::return_pages(&self.0[word], bits);
         });
     }
 }
@@ -105,10 +106,10 @@ impl Map {
 
     pub fn reap(&mut self, returns: &Returns) {
         for (i, pending) in returns.0.iter().enumerate() {
-            if pending.load(Ordering::Relaxed) == 0 {
+            let bits = protocol::take_returns(pending);
+            if bits == 0 {
                 continue;
             }
-            let bits = pending.swap(0, Ordering::Acquire);
             debug_assert_eq!(self.words[i] & bits, bits);
             self.words[i] &= !bits;
             for byte in 0..8 {

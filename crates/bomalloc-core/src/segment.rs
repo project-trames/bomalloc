@@ -2,10 +2,11 @@
 //! active slice independently, so transferring territory never moves objects.
 use core::cell::UnsafeCell;
 use core::ptr::NonNull;
-use core::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicPtr, AtomicU64};
 
 use crate::class::Class;
 use crate::pages::{Map, Returns};
+use crate::protocol;
 use crate::slot::Slot;
 use crate::{PAGE_SIZE, SEGMENT_SIZE, SLICE_SIZE};
 
@@ -67,7 +68,7 @@ impl Drop for Lease {
     fn drop(&mut self) {
         // SAFETY: release all consumer writes and never touch the header
         // again. Other leases may change concurrently, hence an RMW.
-        unsafe { &(*self.header.as_ptr()).leases }.fetch_and(!(1 << self.index), Ordering::Release);
+        protocol::relinquish(unsafe { &(*self.header.as_ptr()).leases }, self.index);
     }
 }
 
@@ -144,7 +145,7 @@ impl Visit {
         let header = unsafe { self.base.as_ref() };
         let area = unsafe { &mut *header.territory.get() };
         area.map.reap(&header.pages);
-        let mut released = area.slabs & !header.leases.load(Ordering::Acquire);
+        let mut released = protocol::available(&header.leases, area.slabs);
         while released != 0 {
             let idx = released.trailing_zeros() as usize;
             released &= released - 1;
@@ -180,7 +181,7 @@ impl Visit {
                 idx
             }
         };
-        header.leases.fetch_or(1 << index, Ordering::Relaxed);
+        protocol::claim(&header.leases, index);
         Some(Lease {
             header: self.base,
             index,
