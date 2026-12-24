@@ -41,6 +41,18 @@ const TABLE: [Class; PAGE_SIZE / MIN] = {
     classes
 };
 
+// Total capacity of one object in every class.
+pub(crate) const ONE_PER_CLASS: usize = {
+    let mut sum = 0;
+    let mut index = 0;
+    while index < TABLE.len() {
+        let stride = TABLE[index].stride;
+        sum += stride;
+        index = stride / MIN;
+    }
+    sum
+};
+
 impl Class {
     #[inline]
     fn new(size: usize, align: usize) -> Self {
@@ -93,6 +105,7 @@ mod tests {
                 }
             }
         }
+        assert_eq!(sizes.iter().sum::<usize>(), ONE_PER_CLASS);
         assert_eq!(sizes[0], MIN);
         assert_eq!(sizes[CLASSES - 1], PAGE_SIZE);
         assert!(sizes.windows(2).all(|w| w[0] < w[1]));

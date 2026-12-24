@@ -125,3 +125,39 @@ fn stricter_page_alignment_and_shrinks_bypass_incompatible_bins() {
     local.flush();
     assert_eq!(arena.collect(), SEGMENT_SIZE);
 }
+
+#[test]
+fn hot_bins_share_a_bounded_growth_budget_and_reopen_after_flush() {
+    // Each list has one guaranteed entry, then shares 1011 KiB. A
+    // single list can grow to 64 items or 256 KiB, whichever comes first.
+    let backing = Backing::default();
+    let arena = Arena::new(&backing, 8 * SEGMENT_SIZE);
+    let mut local = arena.local_buffered();
+    for _ in 0..2 {
+        let mut extra = 1011 * 1024;
+        for size in [64, 65536, 61440, 57344, 53248, 49152, 45056, 40960] {
+            let l = Layout::from_size_align(size, 16).unwrap();
+            let cap = 64.min(256 * 1024 / size).min(1 + extra / size);
+            extra -= (cap - 1) * size;
+            let batch: Vec<_> = (0..cap + 1).map(|_| local.try_alloc(l).unwrap()).collect();
+            for &p in &batch {
+                unsafe { local.deallocate(p, l) };
+            }
+            // The overflow block follows the normal return path. Only
+            // the retained prefix comes back in private LIFO order.
+            let mut reused = Vec::new();
+            for &p in batch[..cap].iter().rev() {
+                let next = local.try_alloc(l).unwrap();
+                assert_eq!(next, p);
+                reused.push(next);
+            }
+            for p in reused {
+                unsafe { local.deallocate(p, l) };
+            }
+        }
+        assert!(extra < 40960);
+        local.flush();
+        arena.collect();
+        assert_eq!(arena.reserved(), 0);
+    }
+}

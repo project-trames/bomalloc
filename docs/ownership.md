@@ -90,17 +90,21 @@ size-class cache of other workers' objects. An open list receives local
 or foreign returns before the lease path. An object in this list still
 counts as outstanding in its original slice or page map. Reissuing it
 transfers the same exclusive ownership without accessing that metadata.
-A full list sends further returns through the usual lease and batch paths.
+Once a list cannot grow, further returns take the lease or batch path.
 
 For small classes the stride is identical across requested layouts and
 guarantees the required alignment. For page runs the count must match
 and requested alignment must be at most 4096. A one-page request with
 larger alignment bypasses the lists even if its size is a single byte.
 The private link occupies the first word of an idle allocation. Each
-small list accepts 16 blocks. A list for n pages accepts floor(16/n)
-runs for n between 2 and 16. This is 784 KiB of small blocks plus
-816 KiB of page runs per context at most. This limits object capacity,
-not the number of underlying mappings that can be pinned.
+list starts with room for one block once opened. One block in every
+small class costs 49 KiB. One run of each supported length costs another
+540 KiB. Only when an open list fills does it claim an extra slot from
+the shared 1011 KiB budget. The charge uses stride or run capacity. The
+ordinary hit path changes neither the budget nor the list limit.
+Each list stops growing at 64 items or 256 KiB. A flush resets the
+budget and closes the lists. This caps buffered object capacity at
+1600 KiB per context. A few blocks can still pin many mappings.
 
 Flushing, dropping, automatic collection and the retry on allocation
 failure publish private lists through the original return words or page map.

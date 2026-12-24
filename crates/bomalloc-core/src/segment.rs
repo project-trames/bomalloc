@@ -5,7 +5,7 @@ use core::cell::UnsafeCell;
 use core::ptr::NonNull;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
 
-use crate::class::{Class, MIN};
+use crate::class::Class;
 use crate::pages::{Map, Returns};
 use crate::protocol;
 use crate::slot::Slot;
@@ -152,8 +152,9 @@ impl Drop for Pending {
 pub(crate) struct Bin {
     first: *mut u8,
     room: u8,
-    // Capacity in MIN-byte units. Also sufficient to route a flush.
-    units: u16,
+    depth: u8,
+    // Capacity per block. Also sufficient to route a flush.
+    bytes: u32,
 }
 
 impl Bin {
@@ -161,14 +162,15 @@ impl Bin {
         Self {
             first: core::ptr::null_mut(),
             room: 0,
-            units: 0,
+            depth: 0,
+            bytes: 0,
         }
     }
 
     #[inline(always)]
-    pub fn take(&mut self, units: u16, limit: u8, locality: Option<u32>) -> Option<NonNull<u8>> {
+    pub fn take(&mut self, bytes: u32, locality: Option<u32>) -> Option<NonNull<u8>> {
         if let Some(ptr) = NonNull::new(self.first) {
-            debug_assert_eq!(units, self.units);
+            debug_assert_eq!(bytes, self.bytes);
             // SAFETY: put initialized the link. We own every cached block.
             self.first = unsafe { ptr.cast::<*mut u8>().read() };
             self.room += 1;
@@ -176,8 +178,11 @@ impl Bin {
         } else {
             // Tagged contexts use their leases and batches directly. This
             // avoids checking a segment tag on every buffered return.
-            self.room = if locality.is_none() { limit } else { 0 };
-            self.units = units;
+            if self.depth == 0 && locality.is_none() {
+                self.room = 1;
+                self.depth = 1;
+                self.bytes = bytes;
+            }
             None
         }
     }
@@ -195,12 +200,33 @@ impl Bin {
         true
     }
 
+    // SAFETY: same requirements as put. Call only after put rejected
+    // this block. Closed bins stay closed for consumers and tagged locals.
+    // Grow by one slot at high water, without charging on ordinary hits.
+    #[inline]
+    pub unsafe fn grow(&mut self, p: *mut u8, budget: &mut usize) -> bool {
+        debug_assert_eq!(self.room, 0);
+        if self.depth == 0 || self.depth >= 64 {
+            return false;
+        }
+        let bytes = self.bytes as usize;
+        if *budget < bytes || (self.depth as usize + 1) * bytes > 256 * 1024 {
+            return false;
+        }
+        *budget -= bytes;
+        self.depth += 1;
+        // SAFETY: ownership transfers into the newly reserved slot.
+        unsafe { p.cast::<*mut u8>().write(self.first) };
+        self.first = p;
+        true
+    }
+
     pub fn flush(&mut self) {
         while let Some(ptr) = NonNull::new(self.first) {
             // SAFETY: read the private link before publication. Only the
             // matching small class or page length can have entered here.
             self.first = unsafe { ptr.cast::<*mut u8>().read() };
-            let size = self.units as usize * MIN;
+            let size = self.bytes as usize;
             if size <= PAGE_SIZE {
                 unsafe { return_small(ptr.as_ptr(), size) };
             } else {
@@ -208,6 +234,7 @@ impl Bin {
             }
         }
         self.room = 0;
+        self.depth = 0;
     }
 }
 

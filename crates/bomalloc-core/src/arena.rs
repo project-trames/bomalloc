@@ -3,7 +3,7 @@ use core::ptr::NonNull;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::SEGMENT_SIZE;
-use crate::class::{CLASSES, Class, MIN, Route, route};
+use crate::class::{CLASSES, Class, Route, route};
 use crate::directory::Directory;
 use crate::segment::{self, AdviceList, Lease, Visit};
 
@@ -113,6 +113,7 @@ impl<S: SegmentSource> Arena<S> {
 
     /// Opt into short private free lists and batched remote returns.
     /// Only classes previously requested by this context accept returns.
+    /// Full lists grow on demand within a shared 1600 KiB capacity.
     /// Cached blocks count as outstanding until flush, drop or collection
     /// by this local. Other contexts cannot reclaim them independently.
     pub const fn local_buffered(&self) -> BufferedLocal<'_, S> {
@@ -129,6 +130,7 @@ impl<S: SegmentSource> Arena<S> {
             pending: segment::Pending::new(batch),
             returns: 0,
             threshold: 0,
+            budget: EXTRA,
         }
     }
 
@@ -303,13 +305,18 @@ impl<S: SegmentSource> Drop for Arena<S> {
     }
 }
 
-const BIN_DEPTH: usize = 16;
 const MAX_PAGES: usize = 16;
+// Each size class and run length can open a single slot on demand.
+// Share the rest of the capacity across lists which actually fill up.
+// These account for object bytes only, not whole pinned segments.
+const EXTRA: usize = {
+    let pages = (MAX_PAGES * (MAX_PAGES + 1) / 2 - 1) * crate::PAGE_SIZE;
+    1600 * 1024 - crate::class::ONE_PER_CLASS - pages
+};
 // Page bins cover lengths 2..=16. A one-page request with alignment at
 // most PAGE_SIZE always uses a small class. Higher alignments bypass bins.
 const BINS: usize = CLASSES + MAX_PAGES - 1;
-const _: () = assert!(MAX_PAGES <= BIN_DEPTH && BIN_DEPTH <= u8::MAX as usize);
-const _: () = assert!(MAX_PAGES * crate::PAGE_SIZE / MIN <= u16::MAX as usize);
+const _: () = assert!(MAX_PAGES * crate::PAGE_SIZE <= u32::MAX as usize);
 
 /// Context with a fixed set of private return bins. Construct one with
 /// [`Arena::local_buffered`]. Plain locals omit this storage entirely.
@@ -328,6 +335,7 @@ pub struct Local<'a, S: SegmentSource, const N: usize = 0> {
     pending: segment::Pending,
     returns: usize,
     threshold: usize,
+    budget: usize,
 }
 
 impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
@@ -362,6 +370,7 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
     }
 
     fn publish_returns(&mut self) {
+        self.budget = EXTRA;
         for bin in &mut self.bins {
             bin.flush();
         }
@@ -388,11 +397,9 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
         match route(layout) {
             Route::Small(class) => {
                 if N != 0 {
-                    if let Some(ptr) = self.bins[class.index].take(
-                        (class.stride / MIN) as u16,
-                        BIN_DEPTH as u8,
-                        self.locality,
-                    ) {
+                    if let Some(ptr) =
+                        self.bins[class.index].take(class.stride as u32, self.locality)
+                    {
                         return Some(ptr);
                     }
                     return self.refill_small(class, layout);
@@ -400,11 +407,9 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
                 self.take_small(class, layout)
             }
             Route::Pages { count, align: 1 } if N != 0 && count <= MAX_PAGES => {
-                if let Some(ptr) = self.bins[CLASSES + count - 2].take(
-                    (count * (crate::PAGE_SIZE / MIN)) as u16,
-                    (BIN_DEPTH / count) as u8,
-                    self.locality,
-                ) {
+                if let Some(ptr) = self.bins[CLASSES + count - 2]
+                    .take((count * crate::PAGE_SIZE) as u32, self.locality)
+                {
                     return Some(ptr);
                 }
                 self.miss(layout)
@@ -579,15 +584,26 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
                 if unsafe { self.bins[CLASSES + count - 2].put(ptr.as_ptr()) } {
                     return;
                 }
-                unsafe { self.return_non_small(ptr, layout) };
+                unsafe { self.return_page_full(ptr, layout, count) };
             }
             _ => unsafe { self.return_non_small(ptr, layout) },
         }
     }
 
     #[inline(never)]
+    unsafe fn return_page_full(&mut self, ptr: NonNull<u8>, layout: Layout, count: usize) {
+        // SAFETY: the failed put established the exact size of this bin.
+        if !unsafe { self.bins[CLASSES + count - 2].grow(ptr.as_ptr(), &mut self.budget) } {
+            unsafe { self.return_non_small(ptr, layout) };
+        }
+    }
+
+    #[inline(never)]
     unsafe fn return_small_full(&mut self, ptr: NonNull<u8>, class: Class) {
-        unsafe { self.return_small(ptr, class) }
+        // SAFETY: this live block has the same stride as every bin entry.
+        if !unsafe { self.bins[class.index].grow(ptr.as_ptr(), &mut self.budget) } {
+            unsafe { self.return_small(ptr, class) }
+        }
     }
 
     #[inline(always)]
