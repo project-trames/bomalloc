@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "revision": "633e8fdffaacd9e51b16e21e8c6c6edf599f0515f78fee0873f1b804ecd38589",
+  "scripts": "969e5b79a14f27c9725b5764e2c9d99d3d35b422f725687ef99c2c755f1588ab",
+  "rounds": 12,
+  "seed": 409627,
+  "host": "Windows",
+  "arch": "AMD64",
+  "cpu": "Intel64 Family 6 Model 151 Stepping 2, GenuineIntel",
+  "cpus": 20,
+  "os_release": "11",
+  "page_bytes": 4096,
+  "rustflags": "",
+  "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+  "started_utc": "2026-12-24T14:16:10.499909+00:00",
+  "binary": "104b95e283ef2aba68074515669f4603bca9e9bac733495cd9d60f78af408378",
+  "raw_sha256": "d56b7700ef7b0e739e07ad45e9f55b18d12cded52640f3571e4abb27a8716338",
+  "ended_utc": "2026-12-24T14:16:29.880001+00:00"
+}

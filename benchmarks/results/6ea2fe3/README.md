@@ -1,5 +1,7 @@
 # bomalloc 0.1.0 候选版性能报告
 
+[Windows 11 x86-64 实测](windows/README.md) · [三平台交互表](index.html) · Windows 新增 3,456 条记录，下文的 9,000 条记录和统计仅含 ARM64。
+
 2026-12-24 · [实测源码 6ea2fe3](https://github.com/project-trames/bomalloc/tree/6ea2fe37de38dbb4e8ade599a86007eade95abe7) · [macOS 分项与原始记录](macos/README.md) · [Linux 分项与原始记录](linux/README.md) · [离线交互表](index.html)
 
 **建议保留当前实现作为 0.1.0 的性能基线。** 六家对照中，混合分配在两个系统的 1、2、4、8 线程下均取得最低中位耗时。四线程下，相对 mimalloc 的吞吐比在 macOS 为 2.79×，在 Linux 为 2.37×。若应用主要做树节点分配、固定大小 C 分配，或对p99.9 延迟敏感，应先用自身负载复测。

@@ -1,0 +1,71 @@
+{
+  "schema": 2,
+  "label": null,
+  "os": "Windows",
+  "arch": "AMD64",
+  "started_utc": "2026-12-24T14:15:51.062076+00:00",
+  "cpu": "Intel Core i7-12700K",
+  "libc": [
+    "",
+    ""
+  ],
+  "python": "3.13.11",
+  "rustflags": "",
+  "os_release": "11",
+  "cpus": 20,
+  "page_bytes": 4096,
+  "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+  "cc": "gcc (MinGW-W64 x86_64-ucrt-posix-seh, built by Brecht Sanders, r3) 16.2.0",
+  "sqlite": "3.55.0",
+  "scale": 4,
+  "rounds": 6,
+  "seed": 1729,
+  "cases": [
+    [
+      "resize",
+      1
+    ],
+    [
+      "resize-8",
+      1
+    ],
+    [
+      "resize-64",
+      1
+    ],
+    [
+      "resize-256",
+      1
+    ],
+    [
+      "regrow",
+      1
+    ]
+  ],
+  "source_sha256": "633e8fdffaacd9e51b16e21e8c6c6edf599f0515f78fee0873f1b804ecd38589",
+  "runner_sha256": "a6e1def8a76e0ddb4a115a4088ef76b989765a889b3157e152b7ab21031e370e",
+  "binary_sha256": {
+    "bomalloc-compare": "2beba9c18f6eb31058d236effc957410ee8f117aa40d3c13d4a61a8846f92955",
+    "c-api": "1b3674d8a5574f2f65859d27dff5fd160775bbafbdbdd9e53aa113701ba6dac1",
+    "app-bo": "2989b239bc58908451274df69cf49ffe97a5b67699bb5964d3f434b093b6dddf",
+    "app-mi": "7fd7d2674e64f19f2905980c3d47405971cf2abcead96cdfeb5bf6b8f5d227df",
+    "app-je": "4c1b9f635584842cf9be2a02743beab922281c0eaefe4bc770fa997d8627aecb",
+    "app-sn": "87463a6ce2e165e145c31b7ab23efc099339ddedbd3e503a0869f345e210cd04",
+    "app-rp": "829647e875391b6fec42b1641c614ec38a102a906c9d944900fcb8d8d42cc6c3",
+    "app-sys": "ff8bf63999288c968806c3bcf6f46d558a97f2704018a881536671aac45aa753"
+  },
+  "allocators": [
+    "bo",
+    "mi",
+    "je",
+    "sn",
+    "rp",
+    "sys"
+  ],
+  "archives": {
+    "snmalloc-0.7.6": "41eb07b22c835051e7f28e812b2436c56f7476fe1dde4aeafb5a5c1ebcec1547",
+    "rpmalloc-2.0.1": "7e91cac119f34a4c49f74c9c6eef305601871f470f65c76dd31f0c5c49db7360"
+  },
+  "cxx": "g++ (MinGW-W64 x86_64-ucrt-posix-seh, built by Brecht Sanders, r3) 16.2.0",
+  "raw_sha256": "9273cbbb368c5214bc86d0ed376d7c8c3f6ef91c85371b91e3f65fe91f84da79"
+}

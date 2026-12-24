@@ -1,0 +1,32 @@
+[workspace]
+
+[package]
+name = "rust-peers"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+bomalloc = { path = "../../crates/bomalloc" }
+ferroc = { path = "../../ferroc-win" }
+windows-sys = { version = "0.61", features = ["Win32_System_Memory", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
+talc = "=5.2.0"
+spinning_top = "0.3"
+serde_json = "1"
+libc = "0.2"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+
+[lib]
+name = "bomalloc_compare"
+path = "../src/lib.rs"
+
+[[bin]]
+name = "app-bo"
+path = "../src/bin/app-bo.rs"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("extended"))'] }

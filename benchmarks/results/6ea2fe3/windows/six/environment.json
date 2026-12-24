@@ -1,0 +1,271 @@
+{
+  "schema": 2,
+  "label": null,
+  "os": "Windows",
+  "arch": "AMD64",
+  "started_utc": "2026-12-24T14:12:31.001395+00:00",
+  "cpu": "Intel Core i7-12700K",
+  "libc": [
+    "",
+    ""
+  ],
+  "python": "3.13.11",
+  "rustflags": "",
+  "os_release": "11",
+  "cpus": 20,
+  "page_bytes": 4096,
+  "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+  "cc": "gcc (MinGW-W64 x86_64-ucrt-posix-seh, built by Brecht Sanders, r3) 16.2.0",
+  "sqlite": "3.55.0",
+  "scale": 4,
+  "rounds": 6,
+  "seed": 1729,
+  "cases": [
+    [
+      "tiny",
+      1
+    ],
+    [
+      "hot",
+      1
+    ],
+    [
+      "hot",
+      4
+    ],
+    [
+      "page",
+      1
+    ],
+    [
+      "bulk",
+      1
+    ],
+    [
+      "bulk",
+      4
+    ],
+    [
+      "small-random",
+      1
+    ],
+    [
+      "small-random",
+      4
+    ],
+    [
+      "boundaries",
+      1
+    ],
+    [
+      "mixed",
+      1
+    ],
+    [
+      "mixed",
+      2
+    ],
+    [
+      "mixed",
+      4
+    ],
+    [
+      "mixed",
+      8
+    ],
+    [
+      "latency",
+      1
+    ],
+    [
+      "latency",
+      4
+    ],
+    [
+      "medium",
+      1
+    ],
+    [
+      "medium",
+      4
+    ],
+    [
+      "aligned",
+      1
+    ],
+    [
+      "zero",
+      1
+    ],
+    [
+      "resize",
+      1
+    ],
+    [
+      "large",
+      1
+    ],
+    [
+      "large-random",
+      1
+    ],
+    [
+      "large-random",
+      4
+    ],
+    [
+      "medium-random",
+      1
+    ],
+    [
+      "medium-random",
+      4
+    ],
+    [
+      "huge",
+      1
+    ],
+    [
+      "remote",
+      1
+    ],
+    [
+      "remote",
+      4
+    ],
+    [
+      "striped",
+      4
+    ],
+    [
+      "shuffled",
+      1
+    ],
+    [
+      "shuffled",
+      4
+    ],
+    [
+      "handoff",
+      2
+    ],
+    [
+      "fanout",
+      5
+    ],
+    [
+      "fanin",
+      5
+    ],
+    [
+      "ring",
+      4
+    ],
+    [
+      "churn",
+      1
+    ],
+    [
+      "json",
+      1
+    ],
+    [
+      "json",
+      4
+    ],
+    [
+      "index",
+      1
+    ],
+    [
+      "index",
+      4
+    ],
+    [
+      "tree",
+      1
+    ],
+    [
+      "tree",
+      4
+    ],
+    [
+      "messages",
+      2
+    ],
+    [
+      "messages",
+      5
+    ],
+    [
+      "c-hot",
+      1
+    ],
+    [
+      "c-mixed",
+      1
+    ],
+    [
+      "c-resize",
+      1
+    ],
+    [
+      "sqlite",
+      1
+    ],
+    [
+      "burst",
+      1
+    ],
+    [
+      "pinned",
+      1
+    ],
+    [
+      "fragmented",
+      1
+    ],
+    [
+      "large-live",
+      1
+    ],
+    [
+      "idle-workers",
+      64
+    ],
+    [
+      "idle-mixed",
+      16
+    ],
+    [
+      "large-wave",
+      4
+    ]
+  ],
+  "source_sha256": "633e8fdffaacd9e51b16e21e8c6c6edf599f0515f78fee0873f1b804ecd38589",
+  "runner_sha256": "a6e1def8a76e0ddb4a115a4088ef76b989765a889b3157e152b7ab21031e370e",
+  "binary_sha256": {
+    "bomalloc-compare": "c66790a95cd539ce9387b1475ffd4c68c55e202b442c42fac484ad47f316c9e7",
+    "c-api": "13c74250bdb3ea41f6a29872ef2976f5e9829d9ce58419e2d79209c4a16f5044",
+    "app-bo": "89bb6564ee948568c2d2da4c64b7ff2999b1447bc8a8724d1bb7625357829176",
+    "app-mi": "7df7f0181d044d49d5a4a34a5de40ffd3af4cc931f5dc26717ab67ce259626c3",
+    "app-je": "df382daa11d176f3bb66e9d4ac0bbbbc1061242edfe57c4352bb17e8d6b99a72",
+    "app-sn": "f816cfe87a0d27dab865fad93daed5f55f5026aedb22632f9545f822d728c3f9",
+    "app-rp": "f4ed4d8b7d5f5ec9b542c9ab3ba7ac133334841011434e5326a4620604b1ffcb",
+    "app-sys": "fa31717c70214f4fab392d714bdbe9f58a4fbdbb8a0981529f4480800740464d"
+  },
+  "allocators": [
+    "bo",
+    "mi",
+    "je",
+    "sn",
+    "rp",
+    "sys"
+  ],
+  "archives": {
+    "snmalloc-0.7.6": "41eb07b22c835051e7f28e812b2436c56f7476fe1dde4aeafb5a5c1ebcec1547",
+    "rpmalloc-2.0.1": "7e91cac119f34a4c49f74c9c6eef305601871f470f65c76dd31f0c5c49db7360"
+  },
+  "cxx": "g++ (MinGW-W64 x86_64-ucrt-posix-seh, built by Brecht Sanders, r3) 16.2.0",
+  "raw_sha256": "6083eb5f44175bc90783020a5e8fdfe3dc52819f7dea4d4be724f728fc6e2c12"
+}

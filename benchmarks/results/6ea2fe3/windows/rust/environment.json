@@ -1,0 +1,234 @@
+{
+  "schema": 2,
+  "os": "Windows",
+  "arch": "AMD64",
+  "cpu": "Intel64 Family 6 Model 151 Stepping 2, GenuineIntel",
+  "os_release": "11",
+  "cpus": 20,
+  "page_bytes": 4096,
+  "rustc": "rustc 1.103.0-nightly (9431e4e32 2026-12-23)",
+  "rustflags": "",
+  "started": "2026-12-24T14:08:36.463509+00:00",
+  "rounds": 6,
+  "scale": 4,
+  "seed": 1729,
+  "cases": [
+    [
+      "tiny",
+      1
+    ],
+    [
+      "hot",
+      1
+    ],
+    [
+      "hot",
+      4
+    ],
+    [
+      "page",
+      1
+    ],
+    [
+      "bulk",
+      1
+    ],
+    [
+      "bulk",
+      4
+    ],
+    [
+      "small-random",
+      1
+    ],
+    [
+      "small-random",
+      4
+    ],
+    [
+      "boundaries",
+      1
+    ],
+    [
+      "mixed",
+      1
+    ],
+    [
+      "mixed",
+      2
+    ],
+    [
+      "mixed",
+      4
+    ],
+    [
+      "mixed",
+      8
+    ],
+    [
+      "latency",
+      1
+    ],
+    [
+      "latency",
+      4
+    ],
+    [
+      "medium",
+      1
+    ],
+    [
+      "medium",
+      4
+    ],
+    [
+      "aligned",
+      1
+    ],
+    [
+      "zero",
+      1
+    ],
+    [
+      "resize",
+      1
+    ],
+    [
+      "large",
+      1
+    ],
+    [
+      "large-random",
+      1
+    ],
+    [
+      "large-random",
+      4
+    ],
+    [
+      "medium-random",
+      1
+    ],
+    [
+      "medium-random",
+      4
+    ],
+    [
+      "huge",
+      1
+    ],
+    [
+      "remote",
+      1
+    ],
+    [
+      "remote",
+      4
+    ],
+    [
+      "striped",
+      4
+    ],
+    [
+      "shuffled",
+      1
+    ],
+    [
+      "shuffled",
+      4
+    ],
+    [
+      "handoff",
+      2
+    ],
+    [
+      "fanout",
+      5
+    ],
+    [
+      "fanin",
+      5
+    ],
+    [
+      "ring",
+      4
+    ],
+    [
+      "churn",
+      1
+    ],
+    [
+      "json",
+      1
+    ],
+    [
+      "json",
+      4
+    ],
+    [
+      "index",
+      1
+    ],
+    [
+      "index",
+      4
+    ],
+    [
+      "tree",
+      1
+    ],
+    [
+      "tree",
+      4
+    ],
+    [
+      "messages",
+      2
+    ],
+    [
+      "messages",
+      5
+    ],
+    [
+      "burst",
+      1
+    ],
+    [
+      "pinned",
+      1
+    ],
+    [
+      "fragmented",
+      1
+    ],
+    [
+      "large-live",
+      1
+    ],
+    [
+      "idle-workers",
+      64
+    ],
+    [
+      "idle-mixed",
+      16
+    ],
+    [
+      "large-wave",
+      4
+    ]
+  ],
+  "allocators": [
+    "bo",
+    "ferroc",
+    "talc"
+  ],
+  "source_sha256": "4e92513517c11332b01101cd6c6bb4c582d1e44b6c13cb63e45118bbbd5948ce",
+  "binary_sha256": {
+    "rust-peers": "1c73c22a6cce3859a78d1a3835594d7fcf70612e3895d7f0970373fa5d91f5a1",
+    "app-bo": "15b948657cc3cdff5656f7c3f4634619ed6b7ef3ec186d130c7b16bb1697fbd8",
+    "app-ferroc": "226d279396b76fb701905802925e46071beab893ec64a6052a96dc76da425d54",
+    "app-talc": "ddbddd4ef5fd0e56ed9bb5024e5d69149b69a1bbb92d8b62bfba19adbdc81fd1"
+  },
+  "raw_sha256": "ca9a43138b6fd75e24c8a76cc4a60a8962a5a680d6108c95db4bc378012f7612"
+}

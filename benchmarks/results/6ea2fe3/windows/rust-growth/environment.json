@@ -1,0 +1,50 @@
+{
+  "schema": 2,
+  "os": "Windows",
+  "arch": "AMD64",
+  "cpu": "Intel64 Family 6 Model 151 Stepping 2, GenuineIntel",
+  "os_release": "11",
+  "cpus": 20,
+  "page_bytes": 4096,
+  "rustc": "rustc 1.103.0-nightly (9431e4e32 2026-12-23)",
+  "rustflags": "",
+  "started": "2026-12-24T14:10:47.362745+00:00",
+  "rounds": 6,
+  "scale": 4,
+  "seed": 1729,
+  "cases": [
+    [
+      "resize",
+      1
+    ],
+    [
+      "resize-8",
+      1
+    ],
+    [
+      "resize-64",
+      1
+    ],
+    [
+      "resize-256",
+      1
+    ],
+    [
+      "regrow",
+      1
+    ]
+  ],
+  "allocators": [
+    "bo",
+    "ferroc",
+    "talc"
+  ],
+  "source_sha256": "4e92513517c11332b01101cd6c6bb4c582d1e44b6c13cb63e45118bbbd5948ce",
+  "binary_sha256": {
+    "rust-peers": "1c73c22a6cce3859a78d1a3835594d7fcf70612e3895d7f0970373fa5d91f5a1",
+    "app-bo": "15b948657cc3cdff5656f7c3f4634619ed6b7ef3ec186d130c7b16bb1697fbd8",
+    "app-ferroc": "226d279396b76fb701905802925e46071beab893ec64a6052a96dc76da425d54",
+    "app-talc": "ddbddd4ef5fd0e56ed9bb5024e5d69149b69a1bbb92d8b62bfba19adbdc81fd1"
+  },
+  "raw_sha256": "fc099c052f3deed2b06410169029c4baf3af9619cac7e9d928c86f6b6b8db9ec"
+}

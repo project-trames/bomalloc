@@ -1,5 +1,7 @@
 # Allocator comparisons
 
+See the [Windows 11 x86-64 report](results/6ea2fe3/windows/README.md) for 3,456 additional measurements on a Core i7-12700K.
+
 This separate workspace compares bomalloc, mimalloc 3.7.3, tikv-jemallocator
 0.8.0 (jemalloc 5.4.0 plus the revision in Cargo.lock) and the system
 allocator. The comparison tools and their native libraries are excluded
