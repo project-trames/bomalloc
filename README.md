@@ -95,7 +95,7 @@ checks/abi.sh   # C ABI integration test on macOS or Linux
 
 ## Benchmarks
 
-The `0.1.0` candidate ([`6ea2fe3`](https://github.com/project-trames/bomalloc/tree/6ea2fe37de38dbb4e8ade599a86007eade95abe7)) was measured across **12,456 independent verified processes** on three platforms—**macOS ARM64** (Apple M6), **Linux ARM64** (6 vCPU VM on M6), and **Windows 11 x86-64** (Core i7-12700K)—against `mimalloc 3.7.3`, `jemalloc 5.4.0`, `snmalloc 0.7.6`, `rpmalloc 2.0.1`, `ferroc 1.0.0-pre.5`, `talc 5.2.0`, and each platform's system allocator.
+The `0.4.0` release line (allocator source [`6ea2fe3`](https://github.com/project-trames/bomalloc/tree/6ea2fe37de38dbb4e8ade599a86007eade95abe7)) was measured across **12,456 independent verified processes** on three platforms—**macOS ARM64** (Apple M6), **Linux ARM64** (6 vCPU VM on M6), and **Windows 11 x86-64** (Core i7-12700K)—against `mimalloc 3.7.3`, `jemalloc 5.4.0`, `snmalloc 0.7.6`, `rpmalloc 2.0.1`, `ferroc 1.0.0-pre.5`, `talc 5.2.0`, and each platform's system allocator.
 
 - **Full verified reports**: [ARM64 macOS & Linux (9,000 processes)](benchmarks/results/6ea2fe3/README.md) · [Windows 11 x86-64 (3,456 processes)](benchmarks/results/6ea2fe3/windows/README.md) · [Three-platform interactive viewer](benchmarks/results/6ea2fe3/index.html)
 
@@ -190,7 +190,7 @@ RSS increase in **MiB** 200 ms after freeing all objects, **before** explicit `c
 
 ## Status
 
-`bomalloc` is currently **`0.1.0` (experimental)**. The core implements exclusive small-object leases, non-intrusive remote publication, unleased slice adoption, bounded backing quotas, in-place page-run growth, and cooperative reclamation. Automatic hardware topology discovery is not yet implemented, and benchmark results alone do not establish long-running production readiness. Under a tight arena limit, a busy directory shard can return a transient allocation failure.
+`bomalloc` is currently **`0.4.0` (experimental)**, succeeding the archived `0.3.x` prototype with a rewritten `#![no_std]` core. The core implements exclusive small-object leases, non-intrusive remote publication, unleased slice adoption, bounded backing quotas, in-place page-run growth, and cooperative reclamation. Automatic hardware topology discovery is not yet implemented, and benchmark results alone do not establish long-running production readiness. Under a tight arena limit, a busy directory shard can return a transient allocation failure.
 
 ---
 

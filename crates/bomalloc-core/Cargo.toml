@@ -1,6 +1,6 @@
 [package]
 name = "bomalloc-core"
-version = "0.1.0"
+version = "0.4.0"
 description = "Ownership-aware allocation from caller-supplied memory, without std or a bootstrap heap"
 edition.workspace = true
 rust-version.workspace = true

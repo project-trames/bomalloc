@@ -1,6 +1,6 @@
 [package]
 name = "bomalloc"
-version = "0.1.0"
+version = "0.4.0"
 description = "Hosted ownership-aware Rust allocator"
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,7 @@ default = ["linux-thp"]
 linux-thp = []
 
 [dependencies]
-bomalloc-core = { path = "../bomalloc-core", version = "=0.1.0" }
+bomalloc-core = { path = "../bomalloc-core", version = "=0.4.0" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
