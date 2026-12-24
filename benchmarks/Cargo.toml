@@ -1,0 +1,20 @@
+[package]
+name = "bomalloc-compare"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+
+[workspace]
+
+[dependencies]
+bomalloc = { path = "../crates/bomalloc" }
+mimalloc = "3.7.3"
+tikv-jemallocator = "0.8"
+tikv-jemalloc-sys = "0.8"
+libc = "0.2"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"

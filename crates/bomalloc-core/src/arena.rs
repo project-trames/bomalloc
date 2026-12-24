@@ -226,6 +226,57 @@ impl<S: SegmentSource> Local<'_, S> {
         NonNull::new(ptr)
     }
 
+    /// Allocate and zero all requested bytes, including reused blocks.
+    #[inline]
+    pub fn try_alloc_zeroed(&mut self, layout: Layout) -> Option<NonNull<u8>> {
+        let block = self.try_alloc(layout)?;
+        // SAFETY: the new allocation covers the requested size.
+        unsafe { block.as_ptr().write_bytes(0, layout.size()) };
+        Some(block)
+    }
+
+    /// Resize with the original alignment. Failure (including zero or
+    /// overflow) preserves the allocation. Success transfers ownership to
+    /// the returned pointer even when its address has not changed.
+    ///
+    /// # Safety
+    ///
+    /// Supply a live allocation and exact layout as for [`Self::deallocate`].
+    pub unsafe fn try_realloc(
+        &mut self,
+        ptr: NonNull<u8>,
+        old: Layout,
+        size: usize,
+    ) -> Option<NonNull<u8>> {
+        if size == 0 {
+            return None;
+        }
+        if size == old.size() {
+            return Some(ptr);
+        }
+        let new = Layout::from_size_align(size, old.align()).ok()?;
+        match (route(old), route(new)) {
+            (Route::Small(a), Route::Small(b)) if a == b => return Some(ptr),
+            (Route::Pages { count: a, .. }, Route::Pages { count: b, .. }) if b <= a => {
+                if b < a {
+                    // SAFETY: release only the exclusive tail. The prefix
+                    // remains live and pins the same segment.
+                    unsafe { segment::return_pages(ptr.as_ptr().add(b * crate::PAGE_SIZE), a - b) };
+                }
+                return Some(ptr);
+            }
+            _ => {}
+        }
+        let replacement = self.try_alloc(new)?;
+        // SAFETY: both allocations are live and disjoint through the copy.
+        unsafe {
+            ptr.as_ptr()
+                .copy_to_nonoverlapping(replacement.as_ptr(), size.min(old.size()));
+            self.deallocate(ptr, old);
+        }
+        Some(replacement)
+    }
+
     /// Return a block, reusing its storage immediately if we hold its lease.
     ///
     /// # Safety

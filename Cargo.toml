@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/bomalloc-core"]
+members = ["crates/bomalloc-core", "crates/bomalloc", "crates/bomalloc-ffi"]
+exclude = ["benchmarks"]
 
 [workspace.package]
 edition = "2024"

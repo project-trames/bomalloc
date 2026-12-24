@@ -1,0 +1,152 @@
+use crate::ops::{Alloc, Block, zero};
+use std::hint::black_box;
+use std::time::Instant;
+
+pub struct Sample {
+    pub operations: usize,
+    pub latency: Vec<u64>,
+}
+
+impl Sample {
+    pub fn count(operations: usize) -> Self {
+        Self {
+            operations,
+            latency: Vec::new(),
+        }
+    }
+}
+
+fn next(state: &mut usize) -> usize {
+    *state ^= *state << 13;
+    *state ^= *state >> 7;
+    *state ^= *state << 17;
+    *state
+}
+
+fn hot(a: impl Alloc, n: usize, size: usize) {
+    for _ in 0..n {
+        let block = Block::new(a, black_box(size), 16);
+        block.touch();
+        block.free(a);
+    }
+}
+
+fn mixed(a: impl Alloc, n: usize, seed: usize, sample: bool) -> Sample {
+    const SIZES: [usize; 32] = [
+        8, 16, 24, 32, 32, 32, 40, 48, 56, 64, 64, 64, 80, 96, 112, 128, 144, 160, 192, 256, 320,
+        512, 768, 1024, 1536, 2048, 4096, 4097, 8192, 16384, 32768, 65536,
+    ];
+    let mut slots: [Option<Block>; 1024] = std::array::from_fn(|_| None);
+    let mut state = seed | 1;
+    let mut latency = if sample {
+        Vec::with_capacity(n / 32 + 1)
+    } else {
+        Vec::new()
+    };
+    for i in 0..n {
+        let index = next(&mut state) % slots.len();
+        let size = SIZES[next(&mut state) % SIZES.len()];
+        let timed = sample && i % 32 == 0;
+        let start = timed.then(Instant::now);
+        if let Some(old) = slots[index].take() {
+            old.free(a);
+        }
+        let block = Block::new(a, size, 16);
+        block.touch();
+        slots[index] = Some(block);
+        if let Some(start) = start {
+            latency.push(start.elapsed().as_nanos() as u64);
+        }
+    }
+    for block in slots.into_iter().flatten() {
+        block.free(a);
+    }
+    Sample {
+        operations: n,
+        latency,
+    }
+}
+
+pub fn run(a: impl Alloc, name: &str, scale: usize, worker: usize) -> Sample {
+    let count = match name {
+        "tiny" | "hot" | "page" => {
+            let size = match name {
+                "tiny" => 16,
+                "hot" => 128,
+                _ => 4096,
+            };
+            let n = 2_000_000 * scale;
+            hot(a, n, size);
+            n
+        }
+        "bulk" => {
+            let mut live = Vec::with_capacity(4096);
+            for _ in 0..128 * scale {
+                for _ in 0..4096 {
+                    let b = Block::new(a, 64, 16);
+                    b.touch();
+                    live.push(b);
+                }
+                while let Some(b) = live.pop() {
+                    b.free(a);
+                }
+            }
+            4096 * 128 * scale
+        }
+        "mixed" | "latency" => {
+            return mixed(a, 131_072 * scale, 123456 + worker * 2, name == "latency");
+        }
+        "medium" | "aligned" => {
+            let n = 65_536 * scale;
+            let mut slots: [Option<Block>; 128] = std::array::from_fn(|_| None);
+            for i in 0..n {
+                let slot = &mut slots[i % 128];
+                if let Some(b) = slot.take() {
+                    b.free(a);
+                }
+                let (size, align) = if name == "medium" {
+                    ([4097, 8192, 16384, 32769, 65536, 131072][i % 6], 16)
+                } else {
+                    (3000, if i % 8 == 0 { 65536 } else { 4096 })
+                };
+                let b = Block::new(a, size, align);
+                b.touch();
+                *slot = Some(b);
+            }
+            for b in slots.into_iter().flatten() {
+                b.free(a);
+            }
+            n
+        }
+        "large" => {
+            let n = 128 * scale;
+            for i in 0..n {
+                let b = Block::new(a, (2 + i % 3) << 20, 16);
+                b.touch_pages();
+                b.free(a);
+            }
+            n
+        }
+        "zero" => {
+            let n = 32_768 * scale;
+            for i in 0..n {
+                zero(a, [128, 4096, 16384, 65536][i % 4]);
+            }
+            n
+        }
+        "resize" => {
+            let n = 16_384 * scale;
+            for _ in 0..n {
+                let mut b = Block::new(a, 48, 16);
+                b.touch();
+                for size in [64, 256, 1024, 4096, 16384, 65536, 8192, 128] {
+                    b.resize(a, size);
+                }
+                b.free(a);
+            }
+            n
+        }
+        _ => panic!("unknown workload {name}"),
+    };
+    Sample::count(count)
+}

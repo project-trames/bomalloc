@@ -1,0 +1,124 @@
+//! Fixed-size ownership transfers. Channels are part of the measured path.
+//! The system heap owns all queue buffers and timing samples.
+use crate::ops::{Alloc, Block};
+use crate::work::{self, Sample};
+use std::sync::{Barrier, mpsc};
+use std::thread;
+use std::time::{Duration, Instant};
+
+const GROUP: usize = 64;
+type Packet = [Block; GROUP];
+
+fn produce(a: impl Alloc) -> Packet {
+    std::array::from_fn(|_| {
+        let b = Block::new(a, 64, 16);
+        b.touch();
+        b
+    })
+}
+
+fn consume(a: impl Alloc, packet: Packet) {
+    for b in packet {
+        b.free(a);
+    }
+}
+
+pub fn measure(a: impl Alloc, name: &str, threads: usize, scale: usize) -> (Duration, Sample) {
+    let ready = Barrier::new(threads + 1);
+    let start = Barrier::new(threads + 1);
+    let end = Barrier::new(threads + 1);
+    let task = |work: &mut dyn FnMut() -> Sample| {
+        ready.wait();
+        start.wait();
+        let sample = work();
+        end.wait();
+        sample
+    };
+    thread::scope(|scope| {
+        let mut handles = Vec::new();
+        let n = 4096 * scale;
+        match name {
+            "handoff" | "fanout" | "fanin" => {
+                let consumers = if name == "fanout" { threads - 1 } else { 1 };
+                let producers = threads - consumers;
+                let mut senders = Vec::new();
+                for _ in 0..consumers {
+                    let (tx, rx) = mpsc::sync_channel::<Packet>(8);
+                    senders.push(tx);
+                    handles.push(scope.spawn(move || {
+                        task(&mut || {
+                            for _ in 0..n * producers {
+                                consume(a, rx.recv().unwrap());
+                            }
+                            Sample::count(0)
+                        })
+                    }));
+                }
+                for _ in 0..producers {
+                    let senders = senders.clone();
+                    handles.push(scope.spawn(move || {
+                        task(&mut || {
+                            for _ in 0..n {
+                                for tx in &senders {
+                                    tx.send(produce(a)).unwrap();
+                                }
+                            }
+                            Sample::count(n * GROUP * consumers)
+                        })
+                    }));
+                }
+            }
+            "ring" => {
+                let (txs, mut rxs): (Vec<_>, Vec<_>) = (0..threads)
+                    .map(|_| mpsc::sync_channel::<Packet>(8))
+                    .unzip();
+                rxs.rotate_left(1);
+                for (tx, rx) in txs.into_iter().zip(rxs) {
+                    handles.push(scope.spawn(move || {
+                        task(&mut || {
+                            for _ in 0..n {
+                                tx.send(produce(a)).unwrap();
+                                consume(a, rx.recv().unwrap());
+                            }
+                            Sample::count(n * GROUP)
+                        })
+                    }));
+                }
+            }
+            "churn" => {
+                handles.push(scope.spawn(move || {
+                    task(&mut || {
+                        for _ in 0..128 * scale {
+                            thread::spawn(move || {
+                                for _ in 0..8 {
+                                    consume(a, produce(a));
+                                }
+                            })
+                            .join()
+                            .unwrap();
+                        }
+                        Sample::count(128 * scale * 8 * GROUP)
+                    })
+                }));
+            }
+            _ => {
+                for id in 0..threads {
+                    handles.push(scope.spawn(move || task(&mut || work::run(a, name, scale, id))));
+                }
+            }
+        }
+        assert_eq!(handles.len(), threads);
+        ready.wait();
+        let begin = Instant::now();
+        start.wait();
+        end.wait();
+        let duration = begin.elapsed();
+        let mut result = Sample::count(0);
+        for h in handles {
+            let sample = h.join().unwrap();
+            result.operations += sample.operations;
+            result.latency.extend(sample.latency);
+        }
+        (duration, result)
+    })
+}

@@ -1,0 +1,35 @@
+#ifndef BOMALLOC_H
+#define BOMALLOC_H
+#include <stddef.h>
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define BO_ALLOCATOR_ABI_VERSION 2u
+#define BO_OK 0
+#define BO_ENOMEM 12
+#define BO_EINVAL 22
+
+/* Use only bo_free/bo_realloc on bo_* pointers. Errors return NULL or a
+ * status code. These named APIs do not promise to set errno. */
+uint32_t bo_allocator_abi_version(void);
+int32_t bo_allocator_initialize(void);
+void *bo_malloc(size_t size);
+void *bo_calloc(size_t count, size_t size);
+void *bo_aligned_alloc(size_t alignment, size_t size);
+int32_t bo_posix_memalign(void **output, size_t alignment, size_t size);
+/* With a non-null pointer, zero length frees and returns NULL. */
+void *bo_realloc(void *pointer, size_t size);
+void *bo_reallocarray(void *pointer, size_t count, size_t size);
+void bo_free(void *pointer);
+/* Guaranteed writable payload length, excluding internal padding. */
+size_t bo_malloc_usable_size(void *pointer);
+
+void bo_thread_flush(void);
+size_t bo_collect(void);
+size_t bo_reserved_bytes(void);
+#ifdef __cplusplus
+}
+#endif
+#endif

@@ -171,3 +171,50 @@ fn source_failure_rolls_back_quota() {
     assert!(arena.try_alloc(layout(SEGMENT_SIZE + 1, 1)).is_none());
     assert_eq!(source.0.load(Ordering::Relaxed), 6);
 }
+
+#[test]
+fn resize_preserves_data_and_cannot_lose_the_old_object_on_failure() {
+    let backing = Backing::default();
+    let arena = Arena::new(&backing, SEGMENT_SIZE);
+    let mut local = arena.local();
+    let mut l = layout(145, 16);
+    let mut p = local.try_alloc(l).unwrap();
+    // SAFETY: every success transfers the original pointer to the new layout.
+    unsafe {
+        p.as_ptr().write_bytes(0x55, l.size());
+        for n in [159, 4097, 16000, 6000, 300] {
+            let next = local.try_realloc(p, l, n).unwrap();
+            if n == 159 || n == 6000 {
+                assert_eq!(p, next);
+            }
+            p = next;
+            l = layout(n, 16);
+            assert_eq!(std::slice::from_raw_parts(p.as_ptr(), 145), &[0x55; 145]);
+        }
+        for n in [0, usize::MAX, SEGMENT_SIZE] {
+            assert!(local.try_realloc(p, l, n).is_none());
+            assert_eq!(std::slice::from_raw_parts(p.as_ptr(), 145), &[0x55; 145]);
+        }
+        local.deallocate(p, l);
+    }
+    local.flush();
+    assert_eq!(arena.collect(), SEGMENT_SIZE);
+}
+
+#[test]
+fn zeroed_reuse_clears_old_links_and_payload() {
+    let backing = Backing::default();
+    let arena = Arena::new(&backing, SEGMENT_SIZE * 2);
+    let mut local = arena.local();
+    for n in [1, 63, 4096, 4097, 65536, SEGMENT_SIZE] {
+        let l = layout(n, 16);
+        let p = local.try_alloc(l).unwrap();
+        unsafe {
+            p.as_ptr().write_bytes(0xa5, n);
+            local.deallocate(p, l);
+            let q = local.try_alloc_zeroed(l).unwrap();
+            assert!(std::slice::from_raw_parts(q.as_ptr(), n) == vec![0; n].as_slice());
+            local.deallocate(q, l);
+        }
+    }
+}

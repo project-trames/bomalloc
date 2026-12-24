@@ -4,6 +4,28 @@ An experimental Rust allocator for hosted runtimes and kernels. The first crate,
 [`bomalloc-core`](crates/bomalloc-core), is `#![no_std]` and has no runtime
 dependencies. It can run before a global allocator exists.
 
+## Hosted Rust and C
+
+```rust
+#[global_allocator]
+static GLOBAL: bomalloc::BoGlobalAllocator = bomalloc::BoGlobalAllocator;
+```
+
+The [hosted crate](crates/bomalloc) uses per-thread leases over a single
+arena, backed by Darwin VM, anonymous Unix mappings or VirtualAlloc2.
+Use `GLOBAL.flush()` before a long park and `GLOBAL.collect()` under memory
+pressure. The explicit `Arena::new(OsSource, limit)` interface supports
+independent limits. Allocation during TLS teardown uses the same arena.
+
+`cargo build --release -p bomalloc-ffi` produces shared and static libraries.
+The [C header](include/bomalloc.h) defines a prefixed version 2 ABI. C
+allocations store the requested size and alignment in a private prefix,
+with padding for over-alignment. Never mix them with libc or Rust frees.
+Run `checks/abi.sh` on macOS or Linux for the C integration test.
+
+See the [comparison suite](benchmarks/README.md) for independent runs against
+mimalloc, jemalloc and the system allocator.
+
 ## Try the core
 
 ```sh
@@ -44,11 +66,10 @@ must be explicitly freed. All pointer lifetimes end no later than arena drop.
 
 ## Status
 
-This is a new implementation. It does not install a process allocator,
-change Trames, or take ownership of guest frames. The core implements
+The library is opt-in. It does not change Trames or own guest frames. The core implements
 exclusive small-object leases, remote publication, adoption of unleased
 slices, bounded backing charges, and cooperative reclamation. It does not
-yet implement adaptive batching, hardware topology policy, or OS backends.
+yet implement adaptive batching or hardware topology policy.
 
 Read [the ownership protocol](docs/ownership.md) before implementing a
 source or changing synchronization. In particular, a busy directory shard

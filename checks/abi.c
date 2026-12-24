@@ -1,0 +1,50 @@
+#include "bomalloc.h"
+#include <assert.h>
+#include <pthread.h>
+#include <string.h>
+
+static void *consume(void *p) {
+    assert(bo_malloc_usable_size(p) == 8193);
+    bo_free(p);
+    return NULL;
+}
+
+int main(void) {
+    assert(bo_allocator_abi_version() == BO_ALLOCATOR_ABI_VERSION);
+    assert(bo_allocator_initialize() == BO_OK);
+    bo_free(NULL);
+    assert(!bo_malloc_usable_size(NULL));
+    assert(!bo_malloc(SIZE_MAX));
+    assert(!bo_calloc(SIZE_MAX, 2));
+    assert(!bo_aligned_alloc(0, 0));
+    assert(!bo_aligned_alloc(64, 33));
+    void *p = (void *)(uintptr_t)1;
+    assert(bo_posix_memalign(&p, 3, 7) == BO_EINVAL);
+    assert(bo_posix_memalign(&p, 4096, SIZE_MAX) == BO_ENOMEM);
+    assert(p == (void *)(uintptr_t)1);
+    assert(bo_posix_memalign(&p, 4096, 127) == BO_OK);
+    assert(((uintptr_t)p & 4095) == 0);
+    memset(p, 0x5a, 127);
+    assert(!bo_reallocarray(p, SIZE_MAX, 2));
+    assert(!bo_realloc(p, SIZE_MAX));
+    p = bo_realloc(p, 8193);
+    assert(p && ((uintptr_t)p & 4095) == 0);
+    for (int i = 0; i < 127; ++i) assert(((unsigned char *)p)[i] == 0x5a);
+    pthread_t worker;
+    assert(!pthread_create(&worker, NULL, consume, p));
+    assert(!pthread_join(worker, NULL));
+    p = bo_calloc(4096, 2);
+    assert(p);
+    for (int i = 0; i < 8192; ++i) assert(!((unsigned char *)p)[i]);
+    assert(!bo_realloc(p, 0));
+    p = bo_aligned_alloc(1u << 21, 1u << 21);
+    assert(p && ((uintptr_t)p % (1u << 21)) == 0);
+    bo_free(p);
+    p = bo_realloc(NULL, 0);
+    assert(p);
+    bo_free(p);
+    bo_thread_flush();
+    bo_collect();
+    assert(!bo_reserved_bytes());
+    return 0;
+}

@@ -1,0 +1,102 @@
+{
+  "os": "Darwin",
+  "arch": "arm64",
+  "os_release": "27.0.0",
+  "cpus": 12,
+  "rustc": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)",
+  "scale": 1,
+  "rounds": 3,
+  "seed": 1729,
+  "source_sha256": "1c5c6548fb7af5d2ce56b754efb2e8943e025f91841d547ddca6f9daa4bf0a35",
+  "binary_sha256": "2c09a67451fb3e5f49beeb5f0c3dc42c6a564fcb8d4080e70c9d8f603e8c5803",
+  "cases": [
+    [
+      "tiny",
+      1
+    ],
+    [
+      "hot",
+      1
+    ],
+    [
+      "page",
+      1
+    ],
+    [
+      "bulk",
+      1
+    ],
+    [
+      "mixed",
+      1
+    ],
+    [
+      "mixed",
+      2
+    ],
+    [
+      "mixed",
+      4
+    ],
+    [
+      "mixed",
+      8
+    ],
+    [
+      "latency",
+      1
+    ],
+    [
+      "latency",
+      4
+    ],
+    [
+      "medium",
+      1
+    ],
+    [
+      "aligned",
+      1
+    ],
+    [
+      "zero",
+      1
+    ],
+    [
+      "resize",
+      1
+    ],
+    [
+      "large",
+      1
+    ],
+    [
+      "handoff",
+      2
+    ],
+    [
+      "fanout",
+      5
+    ],
+    [
+      "fanin",
+      5
+    ],
+    [
+      "ring",
+      4
+    ],
+    [
+      "churn",
+      1
+    ],
+    [
+      "burst",
+      1
+    ],
+    [
+      "pinned",
+      1
+    ]
+  ]
+}

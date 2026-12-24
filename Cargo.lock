@@ -12,10 +12,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "bomalloc"
+version = "0.1.0"
+dependencies = [
+ "bomalloc-core",
+ "libc",
+ "windows-sys",
+]
+
+[[package]]
 name = "bomalloc-core"
 version = "0.1.0"
 dependencies = [
  "loom",
+]
+
+[[package]]
+name = "bomalloc-ffi"
+version = "0.1.0"
+dependencies = [
+ "bomalloc",
 ]
 
 [[package]]
