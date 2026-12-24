@@ -117,15 +117,39 @@ pub(crate) enum Route {
     Direct,
 }
 
+impl Route {
+    // Reuse the size class or exact page count already known during resize.
+    #[inline(always)]
+    pub(crate) fn bin(self) -> Option<usize> {
+        match self {
+            Self::Small(class) => Some(class.index),
+            // A single page at unit alignment always falls in a small class.
+            Self::Pages { count, align: 1 } if count <= MAX_PAGES => Some(CLASSES + count - 2),
+            _ => None,
+        }
+    }
+}
+
+// For nonempty requests already known to be outside the small classes.
+#[inline]
+pub(crate) fn page_count(size: usize, align: usize) -> Option<usize> {
+    debug_assert_ne!(size, 0);
+    if size <= SEGMENT_SIZE / 2 && align <= SEGMENT_SIZE / 2 {
+        Some(size.div_ceil(PAGE_SIZE))
+    } else {
+        None
+    }
+}
+
 #[inline]
 pub(crate) fn route(layout: Layout) -> Route {
     let size = layout.size().max(1);
     let last = (size - 1) | (layout.align() - 1);
     if last < MAX_SMALL {
         Route::Small(TABLE[last / MIN])
-    } else if size <= SEGMENT_SIZE / 2 && layout.align() <= SEGMENT_SIZE / 2 {
+    } else if let Some(count) = page_count(size, layout.align()) {
         Route::Pages {
-            count: size.div_ceil(PAGE_SIZE),
+            count,
             align: (layout.align() / PAGE_SIZE).max(1),
         }
     } else {
@@ -172,7 +196,9 @@ mod tests {
         for size in 1..=MAX_PAGES * PAGE_SIZE + 1 {
             for shift in 0..=PAGE_SIZE.ilog2() + 1 {
                 let layout = Layout::from_size_align(size, 1 << shift).unwrap();
-                let expected = match route(layout) {
+                let route = route(layout);
+                assert_eq!(route.bin(), bin(layout), "{layout:?}");
+                let expected = match route {
                     Route::Small(class) => Some((class.index, class.stride)),
                     Route::Pages { count, align: 1 } if count <= MAX_PAGES => {
                         Some((CLASSES + count - 2, count * PAGE_SIZE))

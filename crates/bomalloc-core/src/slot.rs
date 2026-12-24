@@ -137,11 +137,12 @@ impl State {
         self.class = class.index;
         self.cursor = 0;
         self.ready = 0;
-        self.words = (SLICE_SIZE / class.stride).div_ceil(64);
+        let capacity = SLICE_SIZE / class.stride;
+        self.words = capacity.div_ceil(64);
         self.base = base;
         self.bump = base;
         self.free = null_mut();
-        self.fresh = (SLICE_SIZE / class.stride) as u16;
+        self.fresh = capacity as u16;
     }
 
     pub fn idle(&self) -> bool {

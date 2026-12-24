@@ -38,6 +38,33 @@ fn same_bin_reuse_covers_the_whole_new_layout() {
 }
 
 #[test]
+fn resize_fallback_reuses_the_destination_bin_and_returns_to_the_source_bin() {
+    let backing = Backing::default();
+    let arena = Arena::new(&backing, SEGMENT_SIZE);
+    let mut local = arena.local_buffered();
+    for (size, target, align) in [(17, 129, 16), (4097, 4609, 512), (4096, 131072, 4096)] {
+        let small = Layout::from_size_align(size, align).unwrap();
+        let large = Layout::from_size_align(target, align).unwrap();
+        let p = local.try_alloc(small).unwrap();
+        let cached = local.try_alloc(large).unwrap();
+        unsafe {
+            p.as_ptr().write_bytes(37, size);
+            local.deallocate(cached, large);
+            let grown = local.try_realloc(p, small, target).unwrap();
+            assert_eq!(grown, cached);
+            assert_eq!(grown.as_ptr().add(size - 1).read(), 37);
+            grown.as_ptr().add(target - 1).write(55);
+            let shrunk = local.try_realloc(grown, large, size).unwrap();
+            assert_eq!(shrunk, p);
+            assert_eq!(shrunk.as_ptr().read(), 37);
+            local.deallocate(shrunk, small);
+        }
+    }
+    local.flush();
+    assert_eq!(arena.collect(), SEGMENT_SIZE);
+}
+
+#[test]
 fn local_pressure_drains_bins_before_retrying_a_direct_request() {
     let backing = Backing::default();
     let arena = Arena::new(&backing, SEGMENT_SIZE);

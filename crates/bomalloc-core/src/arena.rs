@@ -3,7 +3,7 @@ use core::ptr::NonNull;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::SEGMENT_SIZE;
-use crate::class::{BINS, CLASSES, Class, Route, STRIDES, bin, route};
+use crate::class::{BINS, CLASSES, Class, Route, STRIDES, bin, page_count, route};
 use crate::directory::Directory;
 use crate::segment::{self, AdviceList, Lease, Visit};
 
@@ -471,32 +471,38 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
             return None;
         }
         if N != 0 {
-            if let Some(index) = bin(layout) {
-                if let Some(ptr) =
-                    self.bins[index].take(STRIDES[index], self.locality, &mut self.budget)
-                {
-                    #[cfg(feature = "bench-counters")]
-                    if index < CLASSES {
-                        crate::inspect::REUSED.fetch_add(1, Ordering::Relaxed);
-                    }
-                    return Some(ptr);
-                }
-            }
-            return self.refill_buffered(layout);
+            return self.alloc_buffered(layout, bin(layout));
         }
-        self.unbuffered(layout)
+        self.unbuffered(layout, route(layout))
+    }
+
+    #[inline(always)]
+    fn alloc_buffered(&mut self, layout: Layout, index: Option<usize>) -> Option<NonNull<u8>> {
+        debug_assert_eq!(index, bin(layout));
+        if let Some(index) = index {
+            if let Some(ptr) =
+                self.bins[index].take(STRIDES[index], self.locality, &mut self.budget)
+            {
+                #[cfg(feature = "bench-counters")]
+                if index < CLASSES {
+                    crate::inspect::REUSED.fetch_add(1, Ordering::Relaxed);
+                }
+                return Some(ptr);
+            }
+        }
+        self.refill_buffered(layout)
     }
 
     // Keep lease and page replenishment off the short buffered hit path.
     // An unbuffered local can take from its lease directly in the caller.
     #[inline(never)]
     fn refill_buffered(&mut self, layout: Layout) -> Option<NonNull<u8>> {
-        self.unbuffered(layout)
+        self.unbuffered(layout, route(layout))
     }
 
     #[inline(always)]
-    fn unbuffered(&mut self, layout: Layout) -> Option<NonNull<u8>> {
-        match route(layout) {
+    fn unbuffered(&mut self, layout: Layout, route: Route) -> Option<NonNull<u8>> {
+        match route {
             Route::Small(class) => self.take_small(class, layout),
             _ => self.miss(layout),
         }
@@ -607,7 +613,8 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
             return Some(ptr);
         }
         let new = Layout::from_size_align(size, old.align()).ok()?;
-        match (route(old), route(new)) {
+        let (from, to) = (route(old), route(new));
+        match (from, to) {
             (Route::Small(a), Route::Small(b)) if a == b => return Some(ptr),
             (Route::Pages { count: a, .. }, Route::Pages { count: b, .. }) if b <= a => {
                 if b < a {
@@ -635,19 +642,30 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
             }
             _ => {}
         }
-        let replacement = self.try_alloc(new)?;
+        // The two routes already identify the bins. Keep ordinary alloc
+        // and free on their compact lookup table.
+        let replacement = if N != 0 {
+            self.alloc_buffered(new, to.bin())
+        } else {
+            self.unbuffered(new, to)
+        }?;
         // SAFETY: both allocations are live and disjoint through the copy.
         unsafe {
             ptr.as_ptr()
                 .copy_to_nonoverlapping(replacement.as_ptr(), size.min(old.size()));
-            self.deallocate(ptr, old);
+            if N != 0 {
+                self.free_buffered(ptr, old, from.bin());
+            } else {
+                self.return_unbuffered(ptr, old, from);
+            }
         }
         Some(replacement)
     }
 
     #[inline(never)]
     unsafe fn return_non_small(&mut self, ptr: NonNull<u8>, layout: Layout) {
-        if let Route::Pages { count, .. } = route(layout) {
+        debug_assert!(!matches!(route(layout), Route::Small(_)));
+        if let Some(count) = page_count(layout.size(), layout.align()) {
             #[cfg(feature = "bench-counters")]
             crate::inspect::PAGE_RETURNS.fetch_add(1, Ordering::Relaxed);
             // Try the shard that just gained space on the next miss.
@@ -658,7 +676,6 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
             self.returned(count * crate::PAGE_SIZE);
         } else {
             // SAFETY: this is an entire non-pooled allocation.
-            debug_assert!(matches!(route(layout), Route::Direct));
             unsafe { self.arena.release(ptr, layout) };
         }
     }
@@ -692,21 +709,28 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
     #[inline(always)]
     pub unsafe fn deallocate(&mut self, ptr: NonNull<u8>, layout: Layout) {
         if N != 0 {
-            if let Some(index) = bin(layout) {
-                // SAFETY: all members of a bin have identical strides and
-                // can satisfy every supported alignment in that bin.
-                if unsafe { self.bins[index].put(ptr.as_ptr()) } {
-                    #[cfg(feature = "bench-counters")]
-                    if index < CLASSES {
-                        crate::inspect::LOCAL.fetch_add(1, Ordering::Relaxed);
-                    }
-                    return;
-                }
-                return unsafe { self.return_full(ptr, layout, index) };
-            }
-            return unsafe { self.return_non_small(ptr, layout) };
+            return unsafe { self.free_buffered(ptr, layout, bin(layout)) };
         }
-        unsafe { self.return_unbuffered(ptr, layout) };
+        unsafe { self.return_unbuffered(ptr, layout, route(layout)) };
+    }
+
+    // SAFETY: index must be the bin for the original live allocation.
+    #[inline(always)]
+    unsafe fn free_buffered(&mut self, ptr: NonNull<u8>, layout: Layout, index: Option<usize>) {
+        debug_assert_eq!(index, bin(layout));
+        if let Some(index) = index {
+            // SAFETY: all members of a bin have identical strides and
+            // can satisfy every supported alignment in that bin.
+            if unsafe { self.bins[index].put(ptr.as_ptr()) } {
+                #[cfg(feature = "bench-counters")]
+                if index < CLASSES {
+                    crate::inspect::LOCAL.fetch_add(1, Ordering::Relaxed);
+                }
+                return;
+            }
+            return unsafe { self.return_full(ptr, layout, index) };
+        }
+        unsafe { self.return_non_small(ptr, layout) };
     }
 
     #[inline(never)]
@@ -734,8 +758,8 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
     }
 
     #[inline(always)]
-    unsafe fn return_unbuffered(&mut self, ptr: NonNull<u8>, layout: Layout) {
-        match route(layout) {
+    unsafe fn return_unbuffered(&mut self, ptr: NonNull<u8>, layout: Layout, route: Route) {
+        match route {
             Route::Small(class) => unsafe { self.return_small(ptr, class) },
             _ => unsafe { self.return_non_small(ptr, layout) },
         }

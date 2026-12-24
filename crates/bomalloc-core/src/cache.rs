@@ -427,11 +427,11 @@ unsafe impl<S: SegmentSource, const N: usize> SegmentSource for &CachedSource<S,
         } else {
             // No accesses to the block or its prefix after publication.
             let slot = &self.slots[location.slot];
-            slot.returns
-                .publish(location.start, actual.size().div_ceil(UNIT));
+            let units = actual.size().div_ceil(UNIT);
+            slot.returns.publish(location.start, units);
             // Slot metadata is external to the potentially retired mapping.
             if self.warm < N {
-                self.account_return(location.slot, actual.size().div_ceil(UNIT) * UNIT);
+                self.account_return(location.slot, units * UNIT);
             }
         }
     }
