@@ -1,177 +1,198 @@
-# bomalloc
+<h1 align="center">bomalloc</h1>
 
-An experimental Rust allocator for hosted runtimes and kernels. The first crate,
-[`bomalloc-core`](crates/bomalloc-core), is `#![no_std]` and has no runtime
-dependencies. It can run before a global allocator exists.
+<p align="center">
+  <strong>An ownership-aware concurrent memory allocator in pure Rust for hosted runtimes and <code>#![no_std]</code> kernels.</strong>
+</p>
 
-## Hosted Rust and C
+<p align="center">
+  Zero-dependency <code>#![no_std]</code> core · O(1) 2 MiB segment lookup · Non-intrusive atomic bitmap returns<br>
+  Drop-in Rust <code>#[global_allocator]</code>, explicit quota-bounded arenas, and a versioned C ABI across macOS, Linux, and Windows.
+</p>
+
+<p align="center">
+  <a href="https://github.com/project-trames/bomalloc/releases/latest"><img src="https://img.shields.io/github/v/release/project-trames/bomalloc?style=flat-square&amp;color=f06b45" alt="Latest release"></a>
+  <a href="https://github.com/project-trames/bomalloc/actions/workflows/core.yml"><img src="https://img.shields.io/github/actions/workflow/status/project-trames/bomalloc/core.yml?branch=main&amp;style=flat-square&amp;label=Core%20CI" alt="Core CI"></a>
+  <a href="https://github.com/project-trames/bomalloc/actions/workflows/package.yml"><img src="https://img.shields.io/github/actions/workflow/status/project-trames/bomalloc/package.yml?branch=main&amp;style=flat-square&amp;label=Package%20CI" alt="Package CI"></a>
+  <a href="Cargo.toml"><img src="https://img.shields.io/badge/Rust-1.85%2B%20%7C%20no__std-b65437?style=flat-square&amp;logo=rust&amp;logoColor=white" alt="Rust 1.85+ no_std"></a>
+  <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-7c5269?style=flat-square" alt="MIT OR Apache-2.0"></a>
+</p>
+
+<p align="center">
+  <a href="#highlights">Highlights</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#benchmarks">Benchmarks</a> ·
+  <a href="#memory-layout--policies">Layout &amp; Policies</a> ·
+  <a href="#workspace-crates">Crates</a> ·
+  <a href="#documentation">Docs</a>
+</p>
+
+---
+
+## Highlights
+
+- **Zero-Dependency `#![no_std]` Core**: [`bomalloc-core`](crates/bomalloc-core) runs without `std` or a bootstrap heap, links cleanly for freestanding `aarch64-unknown-none-softfloat` and `x86_64-unknown-none` targets, and isolates its atomic transitions in a Loom-verified [`protocol`](crates/bomalloc-core/src/protocol.rs) module.
+- **O(1) Address-Span-Invariant Lookup**: Pooled objects live in 2 MiB-aligned segments (`ptr & !(2 MiB - 1)`), keeping lookup cost constant from 128 MiB to 1 TiB sparse address spans without trees, hash tables, or epoch reclamation.
+- **Non-Intrusive Cross-Thread Returns**: Foreign frees publish bits into per-slice atomic return masks in segment metadata via a single `Release` `fetch_or`—never touching object payloads or spinning on CAS loops—and are drained in batches by the owning context.
+- **Ownership-Aware Territory & Locality**: Exclusive small-object leases (32 KiB slices) keep local hot paths atomic-free while unleased slices can be adopted across threads without permanent arena pinning; optional logical locality tags support NUMA or cache-cluster placement with cross-domain fallback.
+- **Page-Run & Quota Primitives**: Includes exact-quota independent `Arena<S>` instances, in-place page-run growth, and `PageRun` (`Arena::try_zeroed_pages`) for 4 KiB logical pages that split and release independently without writing free-list links into page payloads.
+- **Hosted Rust & C ABI**: Provides [`bomalloc`](crates/bomalloc) (`#[global_allocator]` backed by Darwin VM, anonymous Unix `mmap`, or Windows `VirtualAlloc2` + native PE TLS on MinGW) and [`bomalloc-ffi`](crates/bomalloc-ffi) (`staticlib`/`cdylib` with [`include/bomalloc.h`](include/bomalloc.h)).
+
+---
+
+## Architecture
+
+`bomalloc` separates the lock-free ownership core from OS virtual-memory backends and language bindings:
+
+```text
+┌─────────────────────────────────────────────────────────────────────────┐
+│             Hosted Rust (#[global_allocator])  ·  C ABI (FFI)           │
+│     bomalloc (BoGlobalAllocator, OS sources)  ·  bomalloc-ffi (v2)      │
+└────────────────────────────────────┬────────────────────────────────────┘
+                                     │ SegmentSource · Local / Arena
+┌────────────────────────────────────┴────────────────────────────────────┐
+│                       bomalloc-core (#![no_std])                        │
+│  ┌─────────────────────┐  ┌─────────────────────┐  ┌─────────────────┐  │
+│  │  2 MiB Segments     │  │  32 KiB Slice Leases│  │ Sharded Segment │  │
+│  │  Slice 0 Metadata   │  │  Local LIFO +       │  │ Directory       │  │
+│  │  4 KiB Page Bitmaps │  │  Atomic Return Bits │  │ (Single-Visitor)│  │
+│  └─────────────────────┘  └─────────────────────┘  └─────────────────┘  │
+└────────────────────────────────────┬────────────────────────────────────┘
+                                     │ 2 MiB Aligned Backing & Advice
+┌────────────────────────────────────┴────────────────────────────────────┐
+│                        Pluggable Backing Sources                        │
+│  Darwin VM (macOS)  ·  Unix mmap / THP (Linux)  ·  VirtualAlloc2 (Win)  │
+│              Custom Kernel / Physical Memory Pool (no_std)              │
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+### Workspace Crates
+
+| Crate | Target | Responsibility |
+| :--- | :--- | :--- |
+| [`bomalloc-core`](crates/bomalloc-core) | `#![no_std]` | 2 MiB segment allocator, slice leases, atomic return protocol, contiguous 4 KiB page runs, `CachedSource`, `PageRun`, and exact-quota `Arena<S>`. |
+| [`bomalloc`](crates/bomalloc) | `std` (macOS, Linux, Windows) | `BoGlobalAllocator`, per-thread buffered locals, OS virtual-memory backends, adaptive Linux THP hints (`linux-thp`), and explicit `Arena<OsSource>`. |
+| [`bomalloc-ffi`](crates/bomalloc-ffi) | C ABI (`staticlib` / `cdylib`) | Prefixed v2 C allocation API ([`include/bomalloc.h`](include/bomalloc.h)) with private size/alignment prefixes and over-alignment support. |
+
+---
+
+## Quick Start
+
+### Hosted Rust (`#[global_allocator]`)
 
 ```rust
 #[global_allocator]
 static GLOBAL: bomalloc::BoGlobalAllocator = bomalloc::BoGlobalAllocator;
 ```
 
-The [hosted crate](crates/bomalloc) uses per-thread leases over a single
-arena, backed by Darwin VM, anonymous Unix mappings or VirtualAlloc2.
-Use `GLOBAL.flush()` before a long park and `GLOBAL.collect()` under memory
-pressure. The explicit `Arena::new(OsSource, limit)` interface supports
-independent limits. Allocation during TLS teardown uses the same arena.
+- Call `GLOBAL.flush()` before parking a thread for an extended period to release thread-local caches and pending remote batches.
+- Call `GLOBAL.collect()` under memory pressure to release empty segments and advise idle slices back to the OS.
+- Use `Arena::new(OsSource, limit)` for independent quota-bounded heaps that bypass the hosted large-run cache for exact backing accounting.
+- Disable the default `linux-thp` feature with `default-features = false` if you prefer ordinary Linux mappings without transparent huge-page hints.
 
-On Linux with 4 KiB pages the hosted allocator can request transparent
-huge pages during sustained small-object growth. It checks residency of
-the preceding segment and leaves at least one mapping unhinted after
-seven consecutive hints. The large-run cache samples a 64 KiB boundary
-unit on growth. One dense observation permits a hint inside the next run,
-and two can extend it over the remaining unused space in that region.
-A change from dense to sparse writes can still increase RSS. See the
-[Linux experiment](benchmarks/lab.md#linux-mapping-density).
-Use `default-features = false` for the hosted Rust or C crate to omit the
-`linux-thp` feature. Explicit `Arena<OsSource>` instances use ordinary mappings.
-
-The hosted allocator uses `Arena::local_buffered().with_page_reserve()`.
-The base cache holds up to 1600 KiB of objects across size classes and
-ordinary page runs up to 128 KiB. Runs above 64 KiB pay for their first
-slot from the growth budget. Repeatedly drained page lists can share up
-to 2 MiB more per thread (3648 KiB total). Explicit buffered locals
-keep the base limit unless opted in. A few objects can pin more backing,
-so flush before parking. See the [paired measurements](benchmarks/experiments/refill/README.md).
-`Arena::local_batched()`
-coalesces remote returns targeting one 64-bit word, up to 16 blocks or
-16 KiB. The release operation leaves the payload untouched. Plain
-`Arena::local()` keeps the smaller lease array and publishes remote
-returns immediately.
-
-Collection advises whole idle slices inside pinned segments. It cannot take
-another active thread's leases. After sustained pooled frees without a
-refill, the hosted allocator can also collect during deallocation. Disable
-this per thread with `GLOBAL.set_thread_automatic_collection(false)` or
-`bo_thread_set_automatic_collection(0)` when release latency is critical.
-Explicit arenas enable this behavior with `Local::with_automatic_collection()`.
-
-Hosted large allocations above 1 MiB through 16 MiB with at most 4 KiB
-alignment reuse runs inside up to eight lazy 31.5 MiB regions. One
-region (31.5 MiB) can stay mapped after the last large return. The cap
-applies only to this cache. When busy or full, independent mappings
-still serve requests. `GLOBAL.reserved()` includes entire regions even
-when partially used.
-`GLOBAL.collect()` releases empty regions and advises idle groups.
-For repeated requests above 16 MiB through 64 MiB aligned to at most
-4 KiB, the hosted heap may hold one more mapping of up to 64 MiB plus
-a 4 KiB prefix. The first return releases the mapping. The next ordinary
-backing request or explicit collection drains this spare.
-`Arena::new(OsSource, limit)` bypasses this cache for exact backing charges.
-See the [retention policy](docs/ownership.md#retention-policy) for details.
-
-`cargo build --release -p bomalloc-ffi` produces shared and static libraries.
-The [C header](include/bomalloc.h) defines a prefixed version 2 ABI. C
-allocations store the requested size and alignment in a private prefix,
-with padding for over-alignment. Never mix them with libc or Rust frees.
-Run `checks/abi.sh` on macOS or Linux for the C integration test.
-
-## Performance
-
-The [55-case comparison](benchmarks/results/README.md) includes Rust
-and C allocation, cross-thread frees, whole-program Rust applications,
-SQLite, sampled tail latency and memory retention. The [tables](benchmarks/results/tables.md)
-include every throughput case. Open [the offline chart](benchmarks/results/index.html)
-from a checkout to change the platform and comparison allocator.
-The [six-way ARM64 comparison](benchmarks/results/six.md) reruns all 55
-cases with snmalloc and rpmalloc alongside bomalloc, mimalloc, jemalloc
-and the system allocator.
-
-Four-worker mixed allocation reached 1.65–2.73× mimalloc throughput
-and 1.68–2.38× jemalloc throughput across the four measured hosts.
-Recursive trees favored mimalloc on three hosts, as did sampled
-four-worker p99.9 latency. Results depend on the workload, CPU and
-operating system.
-
-The [address-space experiment](benchmarks/experiments/address.md)
-spreads a fixed 128 MiB of writable segments across as much as 1 TiB
-on macOS, Linux ARM64, Linux x86-64 and Windows x86-64. In these trials
-the median paired change in allocation time for 64 B and 4 KiB objects
-stayed within 2% on every host. Mapping and read costs varied more.
-A separate trial compares sparse writes to single large allocations across the
-four allocators. See the [Linux policy measurements](benchmarks/experiments/mapping.md)
-for the cost of hinting dense runs and [reproduction guide](benchmarks/README.md)
-for the measurement boundaries.
-
-The separate [Trames hosted trial](benchmarks/trames/README.md) installs each
-allocator under the same pinned `trames-memory` code. It covers sparse
-address spaces, anonymous remapping, fork and cross-thread child teardown.
-
-## Try the core
+### `#![no_std]` Core & Custom Backing
 
 ```sh
+# Run the cross-context handoff example and test suite
 cargo run --locked --example handoff
 cargo test --locked
+
+# Verify freestanding ARM64 and x86-64 linking without a global allocator
 rustup target add aarch64-unknown-none-softfloat x86_64-unknown-none
 checks/freestanding.sh
 ```
 
-The [handoff example](crates/bomalloc-core/examples/handoff.rs) uses the system
-allocator as a test source. An embedding supplies its own `SegmentSource`
-and shares one `Arena` between workers. Keep a `Local` per execution context
-and flush it before parking. A worker can release objects from a different
-worker in the same arena. Dropping a local relinquishes its leases.
+Implement [`SegmentSource`](crates/bomalloc-core/src/arena.rs) to supply 2 MiB-aligned backing, share one `Arena` across workers, and keep one `Local` per execution context (flushing before parking; dropping relinquishes all leases). See [`examples/handoff.rs`](crates/bomalloc-core/examples/handoff.rs) and [`tests/reuse.rs`](crates/bomalloc-core/tests/reuse.rs) for reference usage.
 
-The [static grant test](crates/bomalloc-core/tests/reuse.rs) alternates one
-backing allocation between two arenas, overwriting the header after each
-return. The freestanding script links the same exercise for ARM64 and
-x86-64 without a global allocator. These files test linking only. The host
-test harness executes the exercise.
+### C ABI (`bomalloc-ffi`)
 
-## Page storage and placement
+```sh
+cargo build --release -p bomalloc-ffi
+checks/abi.sh   # C ABI integration test on macOS or Linux
+```
 
-`Arena::try_zeroed_pages(count, align)` returns an owned [PageRun](crates/bomalloc-core/src/run.rs).
-Both arguments are in units of 4 KiB. The run dereferences to a byte slice
-and can split at page boundaries. Each piece releases independently without
-writing a free-list link to the pages. The embedding still owns any device
-pins, mapping lifetime and physical contiguity requirements.
+[`include/bomalloc.h`](include/bomalloc.h) defines the prefixed version 2 C API. C allocations store size and alignment in a private prefix; do not mix C API allocations with libc `free` or Rust `GlobalAlloc::dealloc`.
 
-A scheduler can supply a logical domain with `Local::set_locality`,
-`Arena::try_zeroed_pages_in` or `GLOBAL.set_thread_locality`. In C,
-`bo_thread_set_locality(-1)` clears the preference. Switching domains
-flushes that context. A custom source can implement `acquire_segment` to
-choose backing. The [placement policy](docs/ownership.md#placement)
-allows fallback across domains and leaves physical placement to the source.
+---
 
-## Layout
+## Benchmarks
+
+The `0.1.0` candidate ([`6ea2fe3`](https://github.com/project-trames/bomalloc/tree/6ea2fe37de38dbb4e8ade599a86007eade95abe7)) was evaluated across **12,456 independent verified processes** on three platforms—macOS ARM64 (Apple M6), Linux ARM64 (6 vCPU VM on M6), and Windows 11 x86-64 (Core i7-12700K)—comparing `bomalloc` against `mimalloc 3.7.3`, `jemalloc 5.4.0`, `snmalloc 0.7.6`, `rpmalloc 2.0.1`, `ferroc 1.0.0-pre.5`, `talc 5.2.0`, and each platform's system allocator.
+
+- **Full reports**: [ARM64 macOS & Linux report (9,000 processes)](benchmarks/results/6ea2fe3/README.md) · [Windows 11 x86-64 report (3,456 processes)](benchmarks/results/6ea2fe3/windows/README.md) · [Three-platform offline interactive viewer](benchmarks/results/6ea2fe3/index.html)
+- **Additional studies**: [Four-platform historical matrix](benchmarks/results/README.md) · [Mechanism & scaling experiments](benchmarks/experiments/README.md) · [Reproduction guide](benchmarks/README.md)
+
+### Six-Way Throughput Summary (46 Cases)
+
+Each cell lists **faster (>1.05×) / within 5% / slower (<0.95×)** for `bomalloc` based on six balanced rounds of median wall time per operation:
+
+| Platform | Lowest median (of 46) | vs `mimalloc` | vs `jemalloc` | vs `snmalloc` | vs `rpmalloc` | vs System |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **macOS ARM64** (Apple M6) | **28 / 46** | 31 / 8 / 7 | 41 / 5 / 0 | 35 / 5 / 6 | 32 / 6 / 8 | 43 / 1 / 2 |
+| **Linux ARM64** (6 vCPU VM) | **20 / 46** | 23 / 8 / 15 | 36 / 8 / 2 | 28 / 11 / 7 | 27 / 9 / 10 | 39 / 3 / 4 |
+| **Windows 11 x86-64** (i7-12700K) | **30 / 46** | 29 / 6 / 11 | 41 / 2 / 3 | 45 / 1 / 0 | 43 / 1 / 2 | 46 / 0 / 0 |
+
+In the separate 42-case pure-Rust peer comparison (`ferroc` and `talc` with `TalcLock`), `bomalloc` achieved the lowest median in **30/42** cases on macOS, **30/42** on Linux, and **28/42** on Windows.
+
+### Selected Highlights & Honest Trade-Offs
+
+- **Mixed & medium workloads**: Lowest median across all 12 platform × thread-count combinations (`1/2/4/8` workers) for mixed `8 B–64 KiB` allocation (`2.37–2.79×` `mimalloc` at 4 threads), and lowest across all three platforms for interleaved 256-object resize (`resize-256`, `+23%` to `+31%` over second place).
+- **Address-span invariance (128 MiB → 1 TiB)**: Holding 128 MiB of touched backing constant while expanding segment spans to 1 TiB changed median `64 B` and `4 KiB` allocation time by at most ~3% across macOS, Linux, and Windows ([details](benchmarks/results/6ea2fe3/README.md#大地址范围与映射)).
+- **Idle memory retention**: After releasing a 64 MiB burst and waiting 200 ms without explicit collection, `bomalloc` retained `6.4–7.4 MiB` RSS vs `65–70 MiB` for `mimalloc` and `jemalloc`; after a 256 MiB large wave it retained `~30–31 MiB` (`<0.05 MiB` after `collect()`), vs `256–272 MiB` for `mimalloc` and `snmalloc`.
+- **Known trade-offs**: Single-size recursive `Box` trees (`tree`) and fixed-size `c-hot` favor `mimalloc`; uncached random medium allocations (`medium-random`) favor `rpmalloc`; sampled 4-worker `p99.9` latency on Linux (`583 ns`) and Windows (`1000 ns`) trails `rpmalloc` and `snmalloc` (`208–300 ns`). Workloads sensitive to those patterns should benchmark directly.
+
+### Downstream Evaluation
+
+- **Runtime memory workload**: As one downstream testbed, the optional [Trames hosted memory trial](benchmarks/trames/README.md) benchmarks allocators under `trames-memory` (sparse address spaces, anonymous remapping, COW fork, and cross-thread child teardown).
+
+---
+
+## Memory Layout & Policies
+
+### Size Routing
 
 | Request | Storage |
-| --- | --- |
-| Size and alignment at most 4 KiB | 48 size classes, one 32 KiB slice per lease |
-| 4097–4608 B, alignment up to 512 B | Seven 4608-byte objects per 32 KiB slice |
-| Remaining requests up to 1 MiB in both size and alignment | Contiguous 4 KiB logical pages |
-| Larger size or alignment | Direct source allocation with the original layout |
+| :--- | :--- |
+| Size & alignment ≤ 4 KiB | 48 size classes, one 32 KiB slice per exclusive lease |
+| 4,097–4,608 B, alignment ≤ 512 B | 7 × 4,608 B objects per 32 KiB slice |
+| Remaining requests ≤ 1 MiB (size & alignment) | Contiguous 4 KiB logical pages (supports in-place growth) |
+| Larger size or alignment (> 1 MiB) | Direct `SegmentSource` allocation with original layout |
 
-Zero-size requests return `None`. Each pooled segment is 2 MiB aligned and
-2 MiB long. Slice zero contains metadata, leaving 63 slices or 504 pages for
-objects. A 4,609-byte allocation occupies two pages. Logical pages carry no
-implicit promise of physical contiguity or OS-level discard.
+Zero-size requests return `None`. Each pooled segment is 2 MiB-aligned and 2 MiB long; Slice 0 stores segment and slice metadata, leaving **63 slices (504 logical 4 KiB pages)** for allocations. Logical pages carry no implicit guarantee of physical contiguity or OS-level discard.
 
-The arena limit counts bytes requested from the source, including idle pooled
-segments. Use `Arena::collect` to release empty segments. Direct allocations
-must be explicitly freed. All pointer lifetimes end no later than arena drop.
+### Caching, Collection & Placement
+
+- **Local caching modes**:
+  - `Arena::local()`: Minimal lease array; remote returns publish immediately.
+  - `Arena::local_batched()`: Coalesces remote returns targeting the same 64-bit bitmap word (up to 16 blocks or 16 KiB) without touching payloads.
+  - `Arena::local_buffered()` / `with_page_reserve()` (hosted default): Adds bounded per-thread free lists opened on first allocation (base 1,600 KiB across size classes and page runs up to 128 KiB, plus up to 2 MiB shared reserve for repeatedly drained page lists; [refill experiment](benchmarks/experiments/refill/README.md)).
+- **Reclamation & large-run cache**: `collect()` advises whole idle slices inside pinned segments without stealing active leases. Automatic collection during sustained frees can be disabled per thread via `GLOBAL.set_thread_automatic_collection(false)` or `bo_thread_set_automatic_collection(0)`. Hosted `1–16 MiB` requests (alignment ≤ 4 KiB) reuse up to eight lazy 31.5 MiB regions (retaining at most one idle region until `collect()`), and repeated `16–64 MiB` requests may retain one spare mapping until the next ordinary backing request or `collect()`. Explicit `Arena::new(OsSource, limit)` bypasses this cache for exact quota enforcement.
+- **Linux transparent huge pages (`linux-thp`)**: On 4 KiB-page Linux hosts, the hosted allocator gates `MADV_HUGEPAGE` hints on measured residency of preceding segments/boundary units so sparse writes avoid RSS inflation ([Linux mapping measurements](benchmarks/experiments/mapping.md)).
+- **Page storage & locality domains**: `Arena::try_zeroed_pages(count, align)` returns an owned [`PageRun`](crates/bomalloc-core/src/run.rs) that can split at 4 KiB page boundaries and release pieces independently. Callers or schedulers can tag logical placement domains with `Local::set_locality`, `Arena::try_zeroed_pages_in`, `GLOBAL.set_thread_locality`, or `bo_thread_set_locality`; switching domains flushes the context, and allocation falls back across domains if the preferred domain is full ([placement policy](docs/ownership.md#placement)).
+
+---
+
+## Documentation
+
+- [Ownership & Reclamation Protocol](docs/ownership.md) — Segment directory, single-visitor exclusion, non-intrusive return masks, placement, and retention policies (read before implementing a custom `SegmentSource`).
+- [Segment Fill & Scaling Diagnostics](docs/scaling.md) — Working-set scaling, full-chain suffix skipping, and page-run search benchmarks.
+- [Benchmark Suite & Methodology](benchmarks/README.md) · [Lab Experiments](benchmarks/lab.md) — Workload definitions, statistical methodology, and `--verify-source` reproduction commands.
+
+---
 
 ## Status
 
-The library is opt-in. It does not change Trames or own guest frames. The core implements
-exclusive small-object leases, remote publication, adoption of unleased
-slices, bounded backing charges, and cooperative reclamation. It does not
-yet implement automatic hardware topology discovery.
+`bomalloc` is currently at **`0.1.0` (experimental)**. The core implements exclusive small-object leases, non-intrusive remote publication, unleased slice adoption, bounded backing quotas, in-place page-run growth, and cooperative reclamation. Automatic hardware topology discovery is not yet implemented, and benchmark results alone do not establish long-running production readiness. Note that under a tight arena limit, a busy directory shard can still return a transient allocation failure.
 
-Read [the ownership protocol](docs/ownership.md) before implementing a
-source or changing synchronization. In particular, a busy directory shard
-can cause a transient allocation failure under a tight limit. The measured
-workloads do not establish production readiness.
+---
 
-The [segment fill diagnostic](docs/scaling.md) measures allocation cost as
-the working set grows and records the first page-search comparison.
+## Contributing & AI Agent Consent
 
-## AI Agent Consent
+- **AI Agent Consent**: AI agents interacting with this repository are requested to read and respect [`AGENT-CONSENT.md`](AGENT-CONSENT.md) (ARCP).
+- **License**: Dual-licensed under either the [MIT License](LICENSE-MIT) or the [Apache License, Version 2.0](LICENSE-APACHE), at your option.
 
-AI agents interacting with this repository are requested to read and respect [`AGENT-CONSENT.md`](AGENT-CONSENT.md) (ARCP).
+---
 
-## License
-
-Available under either [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).
+<p align="center">
+  Part of <a href="https://github.com/project-trames">Project Trames</a> · Pure-Rust systems infrastructure for hosted runtimes and kernels.
+</p>
