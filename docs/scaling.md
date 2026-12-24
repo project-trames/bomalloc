@@ -7,6 +7,16 @@ before freeing. The benchmark does not write the payload, simulate application
 lifetimes, measure RSS or compare against other allocators. After the timer it
 returns every object and verifies that collection releases the exact budget.
 
+Run `cargo bench -p bomalloc-core --locked --features bench-counters --bench scaling`
+to count directory searches, linked headers examined and territories tried.
+That build omits the timer. The count excludes final collection and newly
+initialized segments. The two largest requests also exercise 128 and 512
+segments, up to 1 GiB of backing. Payloads are untouched.
+
+The 4,097 B request now fits seven times per 32 KiB slice, or 441 times
+per segment. The current two-page comparison uses 4,609 B. The historical
+experiment below predates that size-class change.
+
 ## Page search experiment
 
 On macOS ARM64 with rustc 1.101.0-nightly (4ebd25825), the initial page

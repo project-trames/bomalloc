@@ -42,6 +42,15 @@ mod counters {
     pub(crate) static PEAK: AtomicUsize = AtomicUsize::new(0);
     pub(crate) static SWEEPS: AtomicUsize = AtomicUsize::new(0);
     pub(crate) static RELEASED: AtomicUsize = AtomicUsize::new(0);
+    pub(crate) static LOOKUPS: AtomicUsize = AtomicUsize::new(0);
+    pub(crate) static SCANNED: AtomicUsize = AtomicUsize::new(0);
+    pub(crate) static VISITS: AtomicUsize = AtomicUsize::new(0);
+
+    /// Directory searches, linked headers followed and territories tried.
+    /// Read at a quiescent boundary. Excludes collection and new segments.
+    pub fn reset_search() -> [usize; 3] {
+        [&LOOKUPS, &SCANNED, &VISITS].map(|a| a.swap(0, Relaxed))
+    }
 
     /// Read and reset the per-process counters at a quiescent boundary.
     /// In order, local returns, pending objects, target switches, published
@@ -57,6 +66,6 @@ mod counters {
 }
 
 #[cfg(feature = "bench-counters")]
-pub use counters::reset;
-#[cfg(feature = "bench-counters")]
 pub(crate) use counters::*;
+#[cfg(feature = "bench-counters")]
+pub use counters::{reset, reset_search};

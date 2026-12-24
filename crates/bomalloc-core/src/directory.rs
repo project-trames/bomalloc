@@ -53,12 +53,16 @@ impl Guard<'_> {
     fn find<T>(&mut self, f: &mut impl FnMut(&mut Visit) -> Option<T>) -> Option<T> {
         let mut current = self.0.head.load(Ordering::Acquire);
         while let Some(base) = NonNull::new(current) {
+            #[cfg(feature = "bench-counters")]
+            crate::inspect::SCANNED.fetch_add(1, Ordering::Relaxed);
             // SAFETY: we are the sole visitor, hence nobody can unlink.
             let next = unsafe { base.as_ref() }.next.load(Ordering::Acquire);
             if next == current {
                 break;
             }
             if let Some(mut visit) = unsafe { Visit::existing(base) } {
+                #[cfg(feature = "bench-counters")]
+                crate::inspect::VISITS.fetch_add(1, Ordering::Relaxed);
                 if let Some(value) = f(&mut visit) {
                     return Some(value);
                 }
@@ -112,6 +116,8 @@ impl Directory {
         hint: &mut usize,
         mut f: impl FnMut(&mut Visit) -> Option<T>,
     ) -> Option<T> {
+        #[cfg(feature = "bench-counters")]
+        crate::inspect::LOOKUPS.fetch_add(1, Ordering::Relaxed);
         for offset in 0..SHARDS {
             let idx = (*hint + offset) % SHARDS;
             let shard = &self.0[idx];

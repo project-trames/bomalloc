@@ -127,7 +127,7 @@ allows fallback across domains and leaves physical placement to the source.
 
 Zero-size requests return `None`. Each pooled segment is 2 MiB aligned and
 2 MiB long. Slice zero contains metadata, leaving 63 slices or 504 pages for
-objects. A 4,097-byte allocation occupies two pages. Logical pages carry no
+objects. A 4,609-byte allocation occupies two pages. Logical pages carry no
 implicit promise of physical contiguity or OS-level discard.
 
 The arena limit counts bytes requested from the source, including idle pooled
