@@ -5,8 +5,11 @@ mod work;
 
 fn measure(a: impl ops::Alloc, allocator: &str, name: &str, threads: usize, scale: usize) {
     assert!(threads > 0 && scale > 0);
-    if matches!(name, "burst" | "pinned") {
-        memory::burst(a, allocator, name == "pinned");
+    if matches!(
+        name,
+        "burst" | "pinned" | "fragmented" | "large-live" | "idle-workers"
+    ) {
+        memory::measure(a, allocator, name, threads);
         return;
     }
     if matches!(name, "handoff" | "fanout" | "fanin" | "ring") {
@@ -28,8 +31,15 @@ fn measure(a: impl ops::Alloc, allocator: &str, name: &str, threads: usize, scal
         }
     };
     let p50 = percentile(50_usize);
+    let p95 = percentile(95_usize);
     let p99 = percentile(99_usize);
-    println!("{{\"operations\":{count},\"elapsed_ns\":{nanos},\"p50_ns\":{p50},\"p99_ns\":{p99}}}");
+    let p999 = latency
+        .get(latency.len() * 999 / 1000)
+        .copied()
+        .unwrap_or(0);
+    println!(
+        r#"{{"operations":{count},"elapsed_ns":{nanos},"p50_ns":{p50},"p95_ns":{p95},"p99_ns":{p99},"p999_ns":{p999}}}"#
+    );
 }
 
 fn main() {

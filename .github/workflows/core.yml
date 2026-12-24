@@ -33,3 +33,9 @@ jobs:
         run: |
           rustup target add aarch64-apple-darwin aarch64-apple-ios aarch64-linux-android x86_64-pc-windows-msvc
           cargo build --locked -p bomalloc --lib --release --target aarch64-apple-darwin --target aarch64-apple-ios --target aarch64-linux-android --target x86_64-pc-windows-msvc
+      - name: Validate the comparison harness
+        run: |
+          cargo fmt --manifest-path benchmarks/Cargo.toml --check
+          cargo clippy --manifest-path benchmarks/Cargo.toml --release --locked --all-targets -- -D warnings
+          python3 -B benchmarks/test_runner.py
+          python3 benchmarks/run.py target/compare-smoke --rounds 1 --scale 1

@@ -22,6 +22,13 @@ impl Prefix {
         Layout::from_size_align(self.align.checked_add(self.size.max(1))?, self.align).ok()
     }
 
+    // SAFETY: the prefix was read from a live allocation. All arithmetic
+    // and alignment checks were completed before publishing the pointer.
+    #[inline]
+    unsafe fn original_layout(self) -> Layout {
+        unsafe { Layout::from_size_align_unchecked(self.align + self.size.max(1), self.align) }
+    }
+
     // SAFETY: user is an original live pointer returned by this library.
     unsafe fn read(user: *mut c_void) -> Self {
         unsafe { user.cast::<Self>().sub(1).read() }
@@ -41,6 +48,7 @@ impl Prefix {
     }
 }
 
+#[inline(always)]
 fn allocate(size: usize, alignment: usize, zero: bool) -> *mut c_void {
     let prefix = Prefix {
         size,
@@ -121,7 +129,7 @@ pub unsafe extern "C" fn bo_free(user: *mut c_void) {
     unsafe {
         let prefix = Prefix::read(user);
         let raw = user.cast::<u8>().sub(prefix.align);
-        Heap.dealloc(raw, prefix.layout().unwrap_unchecked());
+        Heap.dealloc(raw, prefix.original_layout());
     }
 }
 
@@ -156,7 +164,7 @@ pub unsafe extern "C" fn bo_realloc(user: *mut c_void, size: usize) -> *mut c_vo
             return null_mut();
         };
         let raw = user.cast::<u8>().sub(old.align);
-        new.finish(Heap.realloc(raw, old.layout().unwrap_unchecked(), layout.size()))
+        new.finish(Heap.realloc(raw, old.original_layout(), layout.size()))
     }
 }
 

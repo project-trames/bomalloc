@@ -1,71 +1,133 @@
 # Allocator comparisons
 
-This is a separate workspace. Only the benchmark binary links mimalloc
-3.7.3 and tikv-jemallocator 0.8.0 (jemalloc 5.4.0 plus the revision pinned
-in Cargo.lock). The system allocator, bomalloc and both competitors are
-called through their Rust GlobalAlloc implementations, using the same
-monomorphized workloads. The benchmark's vectors, channels, threads and
-reporting run on the system heap. The C prefix is outside this comparison.
+This separate workspace compares bomalloc, mimalloc 3.7.3, tikv-jemallocator
+0.8.0 (jemalloc 5.4.0 plus the revision in Cargo.lock) and the system
+allocator. The comparison tools and their native libraries are excluded
+from the allocator's dependency graph.
 
-Run on macOS or glibc Linux with Python 3, Cargo and a C toolchain:
+## Reproduce
+
+Use an otherwise idle macOS or glibc Linux machine, Rust 1.88 or later,
+a C toolchain, make, and Python 3.9 or later.
 
 ```sh
-python3 benchmarks/run.py target/trial --rounds 7 --scale 2
+python3 benchmarks/run.py target/trial --rounds 8 --scale 3
 python3 benchmarks/run.py target/trial --report-only
-python3 benchmarks/run.py target/focus --cases hot mixed fanout pinned
+python3 benchmarks/run.py target/focus --cases hot mixed fanout sqlite pinned
+python3 -B benchmarks/test_runner.py
 ```
 
 Use a fresh output directory. Every case, allocator and repetition gets
-its own process. Order is shuffled with a recorded seed. A nonzero exit,
-missing sample or different operation count fails the run. Reports retain
-the CSV, binary and source hashes, compiler, CPU count and OS release.
-The median absolute deviation (MAD) is relative to the bomalloc median.
-Run on an otherwise idle machine. A difference comparable to dispersion
-or one clock tick is inconclusive.
+a new process. Each round shuffles the cases with a recorded seed.
+Within each four-round block, a randomized permutation rotates so each
+allocator runs in every position once for each case. The runner removes
+allocator configuration and preload variables, builds release binaries
+from the lockfile and records compiler, CPU count, OS release, page size,
+and binary, source and runner hashes. A missing sample, process failure,
+different operation count or inconsistent application checksum fails the
+run. The small Python tests check rejection of damaged runs.
 
-## Timed work
+For each process the cost is elapsed wall time divided by total completed
+operations across workers. Compare the medians and each allocator's
+relative median absolute deviation (MAD). A difference comparable to
+dispersion or one clock tick is inconclusive. Channel scheduling, page
+faults, cache residency and virtualization can dominate a measurement.
+These are workload-specific observations. Avoid averaging unrelated units.
 
-Worker threads are ready before timing. The measurement includes start
-and finish barriers and the first allocation. It excludes worker startup
-and teardown except in the churn case. One operation means one object
-lifetime, including any work described below. Parallel results divide
-wall time by total completed lifetimes across workers.
+## Rust allocation workloads
 
-| Case | Work per lifetime |
+The benchmark calls each Rust GlobalAlloc directly using monomorphized
+workloads. Bookkeeping, thread state, sample vectors and channels use
+the system heap in every run. Worker startup and teardown are excluded
+except in churn. Timing includes the start and finish barriers and the
+first measured allocation. An operation is an object lifetime unless
+otherwise stated.
+
+| Case | Work per operation |
 | --- | --- |
 | tiny / hot / page | Allocate 16 / 128 / 4096 bytes, touch both ends and free immediately |
 | bulk | 64-byte blocks in groups of 4096, reverse-order frees |
-| mixed | Seeded replacement in a 1024-entry window, 8 B through 64 KiB, including medium allocations |
-| latency | Same window, time one replacement every 32 iterations, including release of the prior occupant. A zero means below clock resolution |
+| small-random | Replace a random entry in a 1024-entry window with a size uniformly sampled from 1 through 4096 |
+| boundaries | Same window with powers of two from 16 through 32768, or one byte to either side |
+| mixed | Same window with 32 weighted sizes from 8 B through 64 KiB |
+| latency | Same as mixed, time one replacement every 32 iterations including release of the prior occupant. Includes clock cost. A zero means below clock resolution |
 | medium | Cycle 4097 B through 128 KiB in a 128-entry window |
-| aligned | 3000 bytes aligned to 4 KiB or 64 KiB, in a 128-entry window |
+| aligned | 3000 bytes aligned to 4 KiB or 64 KiB in a 128-entry window |
 | zero | Zeroed 128 B to 64 KiB, verify and dirty one byte per 4096 B |
 | resize | 48 B, eight resizes up to 64 KiB and down to 128 B, check preservation |
 | large | 2, 3 and 4 MiB, write one byte per 4096 B, immediate release |
-| large-random | Replace one of six live allocations of 1–12 MiB and write every 4096 B |
-| remote / striped | Free previously allocated and touched 64-byte objects on other threads, in contiguous partitions or round-robin stripes. Allocation is outside timing |
+| large-random | Per worker replace one of six live 1–12 MiB allocations, writing every 4096 B |
+| remote / striped / shuffled | One free of a previously touched 64-byte block on another thread. Contiguous partitions, round-robin stripes or a seeded global shuffle. Allocation, shuffling and partitioning are outside timing |
 | handoff / fanout / fanin | One to one / one to four / four to one, bounded channels with batches of 64 objects of 64 bytes |
 | ring | Four workers each allocate and release a neighbor's batch |
-| churn | 128 short-lived workers per scale unit, 512 objects each |
+| churn | 128 short-lived workers per scale unit, 512 objects each. Thread count denotes the controller |
 
-Channel costs are included. Handoff measures end-to-end traffic and cannot
-isolate the cost of a remote free. Thread count for churn denotes the
-controller. For mixed and latency it denotes simultaneous workers.
+Handoff includes queue traffic and backpressure. It cannot isolate the
+cost of a remote free. Pure free tests measure the time until each call
+returns, including automatic maintenance. They do not force pending
+batches or thread caches to drain before stopping the clock.
+
+## Whole-program Rust applications
+
+Each of four binaries installs its own `#[global_allocator]` for the entire
+process. They share [one implementation](src/lib.rs). Input generation
+and worker startup are outside the measured interval. Internal allocations
+by containers, parsing, formatting and message queues use the selected
+allocator. These are generated inputs, independent of Trames.
+
+| Case | Unit | Work |
+| --- | --- | --- |
+| json | record | Parse a 1024-record nested document with serde_json, add a field and serialize again |
+| index | path | Tokenize 8192 paths, build a BTreeMap of posting lists, visit and drop the index |
+| tree | node | Recursively build, visit and drop depth-13 binary trees using Box |
+| messages | message | Send groups of 64 owned Strings, byte vectors and shared Arc payloads to one or four consumers, then verify and drop them |
+
+## C interfaces and SQLite
+
+[The native driver](src/bin/c-api.rs) calls bo_*, mi_*, the prefixed
+jemalloc functions and the system malloc family. All four use the same
+function-pointer adapters. C allocation timings include the private
+prefix used by bomalloc. These tests do not interpose on the host libc.
+
+| Case | Unit | Work |
+| --- | --- | --- |
+| c-hot | lifetime | 64 bytes, write both ends, read back and free |
+| c-mixed | lifetime | Replace a seeded slot among 1024 with one of eight sizes from 16 to 8192 bytes |
+| c-resize | lifetime | Six reallocations from 64 B up to 16 KiB and down to 128 B, checking capacity and preservation |
+| sqlite | inserted row | Initialize the bundled SQLite engine, open an in-memory database, insert 12,000 rows per scale unit, index, update, delete, group and sort, close and shut down |
+
+SQLite uses the [memory methods interface](https://www.sqlite.org/c3ref/mem_methods.html)
+with identical 16-byte rounding and allocator-specific usable sizes. The
+driver checks the SQLite version, result count, aggregate checksum and
+that SQLite reports zero outstanding bytes after shutdown. The time
+includes SQL execution and internal caching.
 
 ## Memory
 
-The burst case touches 16,384 4 KiB objects, then frees all. Pinned holds
-one of every 64 until after trim. The full measurement is a snapshot, not
-a high-water mark. Raw values include process RSS in bytes. On Darwin,
-the new runner also records physical footprint from `proc_pid_rusage`. The table subtracts
-each process's initial RSS. Idle is measured before explicit collection.
-For trim the runner calls bomalloc collect, mi_collect(true), jemalloc
-thread-cache flush plus all-arena purge, or the system allocator's pressure
-relief / malloc_trim. OS policies differ. On Darwin reusable memory can
-remain resident. RSS does not directly measure physical footprint or Jetsam.
+Raw values are process RSS in bytes and, on Darwin, physical footprint
+from `proc_pid_rusage`. Tables subtract each process's initial measurement.
+These are snapshots, not high-water marks. Freed is sampled immediately
+after the burst, idle after 200 ms, and trim after explicit collection.
+Final follows release of remaining payloads and another collection.
+Survivors must still contain their end markers. Metadata and the system
+allocator's bookkeeping affect the baseline. Worker teardown can produce
+negative final deltas.
+
+| Case | Requested live payload |
+| --- | --- |
+| burst / pinned | 16,384 objects of 4096 B, then none or one of every 64 |
+| fragmented | 65,536 seeded 1–2048 B objects, then one of every 32 |
+| large-live | Ten simultaneous 2–12 MiB mappings totaling 64 MiB, then none |
+| idle-workers | 64 workers each hold 512 objects of 64 B, free them and stay alive. The baseline follows worker startup. Each worker trims before the controller trims and workers exit |
+
+Trim calls bomalloc collect, mi_collect(true), jemalloc thread-cache
+flush plus all-arena purge, or system pressure relief / malloc_trim.
+OS policies differ. On Darwin reusable pages can remain resident, so
+compare physical footprint alongside RSS.
 
 ## Initial measurements
 
-The initial three-round, scale-one runs on [macOS](results/darwin-initial/README.md)
-and [Linux ARM64 in Lima](results/linux-initial/README.md) are exploratory.
-They use the first hosted implementation, before performance tuning.
+The original three-round, scale-one [macOS](results/darwin-initial/README.md)
+and [Linux ARM64 in Lima](results/linux-initial/README.md) runs use the
+first hosted implementation and an earlier harness at `9965971`. They
+are exploratory. The workload set and runner have since changed.

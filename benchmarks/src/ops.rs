@@ -35,6 +35,15 @@ impl Block {
         }
     }
 
+    pub fn verify(&self) {
+        let p = self.ptr.as_ptr();
+        // SAFETY: touch initialized these bytes before the trim exercise.
+        unsafe {
+            assert_eq!(p.read_volatile(), 17);
+            assert_eq!(p.add(self.layout.size() - 1).read_volatile(), 17);
+        }
+    }
+
     pub fn touch_pages(&self) {
         for offset in (0..self.layout.size()).step_by(4096) {
             unsafe { self.ptr.as_ptr().add(offset).write_volatile(1) };

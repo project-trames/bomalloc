@@ -31,7 +31,8 @@ fn hot(a: impl Alloc, n: usize, size: usize) {
     }
 }
 
-fn mixed(a: impl Alloc, n: usize, seed: usize, sample: bool) -> Sample {
+fn mixed(a: impl Alloc, n: usize, seed: usize, name: &str) -> Sample {
+    let sample = name == "latency";
     const SIZES: [usize; 32] = [
         8, 16, 24, 32, 32, 32, 40, 48, 56, 64, 64, 64, 80, 96, 112, 128, 144, 160, 192, 256, 320,
         512, 768, 1024, 1536, 2048, 4096, 4097, 8192, 16384, 32768, 65536,
@@ -45,7 +46,15 @@ fn mixed(a: impl Alloc, n: usize, seed: usize, sample: bool) -> Sample {
     };
     for i in 0..n {
         let index = next(&mut state) % slots.len();
-        let size = SIZES[next(&mut state) % SIZES.len()];
+        let value = next(&mut state);
+        let size = match name {
+            "small-random" => 1 + value % 4096,
+            "boundaries" => {
+                let power = 4 + (value >> 7) % 12;
+                (1usize << power) - 1 + value % 3
+            }
+            _ => SIZES[value % SIZES.len()],
+        };
         let timed = sample && i % 32 == 0;
         let start = timed.then(Instant::now);
         if let Some(old) = slots[index].take() {
@@ -93,8 +102,8 @@ pub fn run(a: impl Alloc, name: &str, scale: usize, worker: usize) -> Sample {
             }
             4096 * 128 * scale
         }
-        "mixed" | "latency" => {
-            return mixed(a, 131_072 * scale, 123456 + worker * 2, name == "latency");
+        "mixed" | "latency" | "small-random" | "boundaries" => {
+            return mixed(a, 131_072 * scale, 123456 + worker * 2, name);
         }
         "medium" | "aligned" => {
             let n = 65_536 * scale;

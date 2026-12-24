@@ -2,17 +2,20 @@
 name = "bomalloc-compare"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.88"
 publish = false
 
 [workspace]
 
 [dependencies]
+bomalloc-ffi = { path = "../crates/bomalloc-ffi" }
+libsqlite3-sys = { version = "0.41.0", features = ["bundled"] }
 bomalloc = { path = "../crates/bomalloc" }
 mimalloc = "3.7.3"
 tikv-jemallocator = "0.8"
 tikv-jemalloc-sys = "0.8"
 libc = "0.2"
+serde_json = "1.0.151"
 
 [profile.release]
 lto = "thin"

@@ -38,7 +38,7 @@ pub fn measure(a: impl Alloc, name: &str, threads: usize, scale: usize) -> (Dura
         let mut handles = Vec::new();
         let n = 4096 * scale;
         match name {
-            "remote" | "striped" => {
+            "remote" | "striped" | "shuffled" => {
                 // Allocate and touch on the controller before timing. Each
                 // consumer gets a contiguous partition or every Nth block.
                 let count = 262_144 * scale;
@@ -54,6 +54,21 @@ pub fn measure(a: impl Alloc, name: &str, threads: usize, scale: usize) -> (Dura
                         i * threads / count
                     };
                     buckets[index].push(b);
+                }
+                if name == "shuffled" {
+                    let mut state = 0x8b45_9dc1_u64;
+                    // Permute globally before timing so consumers return
+                    // objects from unrelated slices on almost every free.
+                    let mut all: Vec<_> = buckets.into_iter().flatten().collect();
+                    for i in (1..all.len()).rev() {
+                        state ^= state << 13;
+                        state ^= state >> 7;
+                        state ^= state << 17;
+                        all.swap(i, state as usize % (i + 1));
+                    }
+                    buckets = (0..threads)
+                        .map(|_| all.split_off(all.len() - count / threads))
+                        .collect();
                 }
                 for mut blocks in buckets {
                     handles.push(scope.spawn(move || {
