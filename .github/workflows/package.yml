@@ -1,0 +1,56 @@
+name: Package native libraries
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-22.04, target: x86_64-unknown-linux-gnu, shared: libbomalloc_ffi.so }
+          - { runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, shared: libbomalloc_ffi.so }
+          - { runner: macos-15, target: aarch64-apple-darwin, shared: libbomalloc_ffi.dylib }
+          - { runner: windows-2025, target: x86_64-pc-windows-msvc, shared: bomalloc_ffi.dll }
+          - { runner: windows-2025, target: x86_64-pc-windows-gnu, shared: bomalloc_ffi.dll }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    env:
+      TARGET: ${{ matrix.target }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and verify native ABI
+        run: |
+          set -eu
+          if [[ "$TARGET" == *windows-gnu ]]; then
+            export PATH="/c/msys64/mingw64/bin:$PATH"
+          fi
+          rustup target add "$TARGET"
+          cargo build --release --locked -p bomalloc-ffi --target "$TARGET"
+          dir="target/$TARGET/release"
+          python -B checks/dynamic.py "$dir/${{ matrix.shared }}"
+          if [[ "$RUNNER_OS" != Windows ]]; then
+            cc -std=c11 -Wall -Werror -pthread -Iinclude checks/abi.c -L"$dir" \
+              -lbomalloc_ffi -Wl,-rpath,"$PWD/$dir" -o "$dir/abi-test"
+            "$dir/abi-test"
+          fi
+          mkdir -p package/lib
+          cp -R include LICENSE-* README.md package/
+          case "$TARGET" in
+            *windows-msvc) cp "$dir"/bomalloc_ffi.{lib,dll,dll.lib} package/lib/ ;;
+            *windows-gnu) cp "$dir"/{bomalloc_ffi.dll,libbomalloc_ffi.a,libbomalloc_ffi.dll.a} package/lib/ ;;
+            *) cp "$dir"/libbomalloc_ffi.a "$dir/${{ matrix.shared }}" package/lib/ ;;
+          esac
+          printf '%s\n' "$GITHUB_SHA" "$TARGET" "$ImageOS" > package/BUILD.txt
+          rustc -Vv >> package/BUILD.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: package/
+          if-no-files-found: error
+          retention-days: 7
