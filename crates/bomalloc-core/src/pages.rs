@@ -74,34 +74,47 @@ impl Map {
         self.words[idx / 8] &= !(0xff << ((idx % 8) * 8));
     }
 
-    // Search from the high end so slabs growing from the low end retain full
-    // slices. Jump below the lowest conflict in each candidate, including
-    // when a run crosses a word boundary.
-    pub fn take_pages(&mut self, count: usize, align: usize) -> Option<usize> {
+    // Scan downward by runs, carrying the free upper end across words.
+    // This keeps slabs and runs growing toward one another. Slice zero
+    // always closes the last free interval.
+    fn find_pages(&self, count: usize, align: usize) -> Option<usize> {
         let mut end = PAGES;
-        while end >= count + PER_SLICE {
-            let start = (end - count) & !(align - 1);
-            if start < PER_SLICE {
-                return None;
-            }
-            let mut conflict = None;
-            parts(start, count, |word, bits| {
-                let used = self.words[word] & bits;
-                if used != 0 && conflict.is_none() {
-                    conflict = Some(word * 64 + used.trailing_zeros() as usize);
+        for (i, &word) in self.words.iter().enumerate().rev() {
+            let base = i * 64;
+            let mut used = word;
+            while used != 0 {
+                let high = used.leading_zeros();
+                let low = base + 64 - high as usize;
+                // [low, end) is free. Prefer its highest aligned start.
+                if end >= low + count {
+                    let start = (end - count) & !(align - 1);
+                    if start >= low {
+                        return Some(start);
+                    }
                 }
-            });
-            if let Some(page) = conflict {
-                end = page;
-                continue;
+
+                // Skip the entire occupied run below low. If free == 0
+                // the rest of this word is occupied, including bit zero.
+                let free = !used & (u64::MAX >> high);
+                if free == 0 {
+                    end = base;
+                    break;
+                }
+                let skipped = free.leading_zeros();
+                end = base + 64 - skipped as usize;
+                used &= u64::MAX >> skipped;
             }
-            parts(start, count, |word, bits| self.words[word] |= bits);
-            let first = start / PER_SLICE;
-            let last = (start + count - 1) / PER_SLICE;
-            self.occupied |= (u64::MAX << first) & (u64::MAX >> (63 - last));
-            return Some(start);
         }
         None
+    }
+
+    pub fn take_pages(&mut self, count: usize, align: usize) -> Option<usize> {
+        let start = self.find_pages(count, align)?;
+        parts(start, count, |word, bits| self.words[word] |= bits);
+        let first = start / PER_SLICE;
+        let last = (start + count - 1) / PER_SLICE;
+        self.occupied |= (u64::MAX << first) & (u64::MAX >> (63 - last));
+        Some(start)
     }
 
     pub fn reap(&mut self, returns: &Returns) {
@@ -124,6 +137,39 @@ impl Map {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn page_search_handles_fragmentation_and_word_boundaries() {
+        let mut map = Map::new();
+        for word in [
+            0,
+            u64::MAX,
+            0x5555_5555_5555_5555,
+            0x0000_ffff_ffff_0000,
+            1 << 63,
+            1,
+            0xfe00_7fff_8000_0f10,
+        ] {
+            map.words.fill(word);
+            map.words[0] |= 0xff;
+            // Include a free run crossing multiple word boundaries.
+            map.words[3] = 0;
+            map.words[4] = 0;
+            for count in 1..=256 {
+                for alignment in 0..=8 {
+                    let align = 1 << alignment;
+                    let expected = (0..PAGES + 1 - count).step_by(align).rev().find(|&at| {
+                        (at..at + count).all(|i| map.words[i / 64] & (1 << (i % 64)) == 0)
+                    });
+                    assert_eq!(
+                        map.find_pages(count, align),
+                        expected,
+                        "word={word:x} count={count} align={align}"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn mixed_runs_and_slices_match_reference_occupancy() {
@@ -160,15 +206,20 @@ mod tests {
                 } else {
                     (1 + random() % 256, 1 << (random() % 9))
                 };
-                let possible = (0..=PAGES - count)
+                let highest = (0..PAGES + 1 - count)
                     .step_by(align)
-                    .any(|i| !used[i..i + count].contains(&true));
+                    .rev()
+                    .find(|&i| !used[i..i + count].contains(&true));
                 let found = if slab {
                     map.take_slice().map(|s| s * PER_SLICE)
                 } else {
                     map.take_pages(count, align)
                 };
-                assert_eq!(possible, found.is_some());
+                if slab {
+                    assert_eq!(highest.is_some(), found.is_some());
+                } else {
+                    assert_eq!(highest, found);
+                }
                 if let Some(start) = found {
                     assert_eq!(start % align, 0);
                     assert!(!used[start..start + count].contains(&true));

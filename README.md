@@ -48,6 +48,9 @@ source or changing synchronization. In particular, a busy directory shard
 can cause a transient allocation failure under a tight limit. No production
 readiness or performance claims are made.
 
+The [segment fill diagnostic](docs/scaling.md) measures allocation cost as
+the working set grows and records the first page-search comparison.
+
 ## License
 
 Available under either [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).

@@ -35,7 +35,7 @@ fn layout_boundaries_and_local_reuse() {
     for (i, item) in live.into_iter().enumerate().rev() {
         let (p, l) = item.into_parts();
         let bytes = unsafe { std::slice::from_raw_parts(p.as_ptr(), l.size()) };
-        assert!(bytes.iter().all(|&v| v == i as u8));
+        assert!(bytes == vec![i as u8; l.size()].as_slice());
         unsafe { local.deallocate(p, l) };
         if l.size() <= PAGE_SIZE {
             let again = local.try_alloc(l).unwrap();

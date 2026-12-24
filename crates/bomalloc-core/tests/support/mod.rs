@@ -13,6 +13,9 @@ pub struct Backing {
 // every return, including the exact layout and cross-context ownership.
 unsafe impl SegmentSource for &Backing {
     fn acquire(&self, layout: Layout) -> Option<NonNull<u8>> {
+        if layout.size() == 0 {
+            return None;
+        }
         let ptr = NonNull::new(unsafe { System.alloc(layout) })?;
         let prior = self
             .outstanding
