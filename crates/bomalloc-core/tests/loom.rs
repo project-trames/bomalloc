@@ -140,3 +140,55 @@ fn prepend_and_unlink_keep_predecessor_reachable_exactly_once() {
         assert_eq!(next.load(Acquire).addr(), usize::from(!detached));
     });
 }
+
+#[test]
+fn returning_the_same_head_address_preserves_a_racing_push() {
+    loom::model(|| {
+        let inbox = Arc::new(Inbox {
+            head: AtomicPtr::new(null_mut()),
+            links: [UnsafeCell::new(9), UnsafeCell::new(9)],
+        });
+        inbox.publish(0);
+        let remote = inbox.clone();
+        let thread = thread::spawn(move || remote.publish(1));
+        let mut first = 0;
+        inbox.drain(&mut first);
+        assert_ne!(first & 1, 0);
+        // Reallocate and release block zero. A delayed producer might
+        // still compare against exactly this address.
+        inbox.publish(0);
+        thread.join().unwrap();
+        let mut second = 0;
+        inbox.drain(&mut second);
+        assert_ne!(second & 1, 0);
+        assert_eq!((first ^ second) & 2, 2);
+    });
+}
+
+#[test]
+fn dropping_distinct_leases_publishes_both_consumer_states() {
+    loom::model(|| {
+        let leases = Arc::new(AtomicU64::new(0));
+        let states = Arc::new([UnsafeCell::new(0), UnsafeCell::new(0)]);
+        let release = |i: usize| {
+            protocol::claim(&leases, 1 + i);
+            let leases = leases.clone();
+            let states = states.clone();
+            thread::spawn(move || {
+                states[i].with_mut(|ptr| unsafe { *ptr = 1 });
+                protocol::relinquish(&leases, 1 + i);
+            })
+        };
+        let a = release(0);
+        let b = release(1);
+        let available = protocol::available(&leases, 6);
+        for i in 0..2 {
+            if available & (2 << i) != 0 {
+                states[i].with(|ptr| assert_eq!(unsafe { *ptr }, 1));
+            }
+        }
+        a.join().unwrap();
+        b.join().unwrap();
+        assert_eq!(protocol::available(&leases, 6), 6);
+    });
+}

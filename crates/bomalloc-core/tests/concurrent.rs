@@ -159,3 +159,56 @@ fn multiple_segments_per_shard_retire_in_arbitrary_order() {
         assert_eq!(arena.reserved(), live.len() * SEGMENT_SIZE);
     }
 }
+
+#[test]
+fn workers_exchange_live_batches_during_growth_and_retirement() {
+    let backing = Backing::default();
+    let arena = Arena::new(&backing, usize::MAX);
+    let workers = if cfg!(miri) { 2 } else { 8 };
+    let rounds = if cfg!(miri) { 2 } else { 128 };
+    let mut channels = Vec::new();
+    let mut receivers = Vec::new();
+    for _ in 0..workers {
+        let (tx, rx) = mpsc::sync_channel::<(Vec<Owned>, u8)>(1);
+        channels.push(tx);
+        receivers.push(rx);
+    }
+    receivers.rotate_left(1);
+    thread::scope(|scope| {
+        for (id, (send, receive)) in channels.into_iter().zip(receivers).enumerate() {
+            let arena = &arena;
+            scope.spawn(move || {
+                let mut local = arena.local();
+                for round in 0..rounds {
+                    let mut batch = Vec::new();
+                    let value = (round * workers + id) as u8;
+                    for size in [24, 96, 4096, 4097, 1048576, 1048576, 1048576] {
+                        let l = Layout::from_size_align(size, 8).unwrap();
+                        let p = local.try_alloc(l).unwrap();
+                        // SAFETY: freshly allocated storage, not yet published.
+                        unsafe { p.as_ptr().write(value) };
+                        batch.push(Owned::new(p, l));
+                    }
+                    send.send((batch, value)).unwrap();
+                    if round % 2 == 0 {
+                        local.flush();
+                    }
+                    let (batch, expected) = receive.recv().unwrap();
+                    for item in batch {
+                        let (p, l) = item.into_parts();
+                        // SAFETY: the channel transferred each allocation once.
+                        unsafe {
+                            assert_eq!(p.as_ptr().read(), expected);
+                            local.deallocate(p, l);
+                        }
+                    }
+                    if (round + id) % 3 == 0 {
+                        arena.collect();
+                    }
+                }
+            });
+        }
+    });
+    arena.collect();
+    assert_eq!(arena.reserved(), 0);
+}

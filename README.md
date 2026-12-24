@@ -9,7 +9,8 @@ dependencies. It can run before a global allocator exists.
 ```sh
 cargo run --locked --example handoff
 cargo test --locked
-cargo build --locked --release --lib --target aarch64-unknown-none-softfloat
+rustup target add aarch64-unknown-none-softfloat x86_64-unknown-none
+checks/freestanding.sh
 ```
 
 The [handoff example](crates/bomalloc-core/examples/handoff.rs) uses the system
@@ -17,6 +18,12 @@ allocator as a test source. An embedding supplies its own `SegmentSource`
 and shares one `Arena` between workers. Keep a `Local` per execution context
 and flush it before parking. A worker can release objects from a different
 worker in the same arena. Dropping a local relinquishes its leases.
+
+The [static grant test](crates/bomalloc-core/tests/reuse.rs) alternates one
+backing allocation between two arenas, overwriting the header after each
+return. The freestanding script links the same exercise for ARM64 and
+x86-64 without a global allocator. These files test linking only. The host
+test harness executes the exercise.
 
 ## Layout
 
