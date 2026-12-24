@@ -1,0 +1,175 @@
+{
+  "schema": 1,
+  "revision": "5f6660951dbbd1cea62dc80f3b66e9f5b1e5235afdf842bcfbb2966799429f82",
+  "scripts": "61e813d19d5d8d88359cd7ae3c59600af9d3154d66ef6bbe0d2aca3987619aec",
+  "config": {
+    "one": [
+      1,
+      16,
+      false
+    ],
+    "two-lru": [
+      2,
+      16,
+      false
+    ],
+    "four-lru": [
+      4,
+      16,
+      false
+    ],
+    "two-largest": [
+      2,
+      16,
+      true
+    ],
+    "four-largest": [
+      4,
+      16,
+      true
+    ],
+    "four-wide": [
+      4,
+      64,
+      false
+    ]
+  },
+  "host": "Darwin",
+  "arch": "arm64",
+  "rounds": 12,
+  "scale": 4,
+  "cpu": "arm",
+  "cpus": 12,
+  "os_release": "27.0.0",
+  "page_bytes": 16384,
+  "rustflags": "",
+  "seed": 409627,
+  "compiler": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)",
+  "started_utc": "2026-12-24T07:36:49.374414+00:00",
+  "variants": {
+    "one": {
+      "segment": "21532bced31e342302be5b952499b2df3401b4221e4d70db3b1722a07d69d2b3",
+      "lab": "7b51f38bdecfe8271cae664932608c728c7405eef0cfe4d8f3468d49bd79fcff",
+      "counts": "7c0ade568078fb42f9e3dc1fbe343fdf5538080e27259738c9a5106eb7948a7b"
+    },
+    "two-lru": {
+      "segment": "768bcc0d186caef4ed71437917869c37a53079402ca986157f2c96f91c87e213",
+      "lab": "86f600e01b445bc1f706791d503f14e6a9e22d8270870aec0bb48d270a43c872",
+      "counts": "74c7d37906791f12805cdf850f7ee8f4a7da89e0f08d17e52facbefc187e1ef9"
+    },
+    "four-lru": {
+      "segment": "6b5f1f32b234296068eea13453b238f21679ebf82fe198169d2e7c67955e8634",
+      "lab": "f04ae302689d8bcd972551e79aaa9a9164204966836527a1557a092c0a1e07a3",
+      "counts": "274a1a6064ade2d3cb8db9c6e19d659f696f3bea42971468957917aa0b174772"
+    },
+    "two-largest": {
+      "segment": "c0fb4a1fadd751a8ec5817546c97bdf7ed64d13130db20f1a34357d1c75d6d69",
+      "lab": "df3ab3e913e6fd2d00dd53372567a49a98e395086842a8759abb123cf7bbd119",
+      "counts": "7c8b2ad7517407cdef41b1aca4924d646ed361601382107ee9f477c711487aaf"
+    },
+    "four-largest": {
+      "segment": "4d9e6ff060bb31b4095090bfc1750420493c4253e9a71a6c1ca3ba9b498a647a",
+      "lab": "c60e4fdd596f283fd01b7cf43a765f8c3efe4a9715435c7c83964ac1f65e99e1",
+      "counts": "3290fa33cffde62a3f07d706dcd37a24794e3041c5a4b96bc8861aa3345d2faa"
+    },
+    "four-wide": {
+      "segment": "0fc666d40d05e19104253cdc046417e8abefcc441decdd99cf89f9e8141c6064",
+      "lab": "d23c3081eb864ae10d7b67df5b55b67b8d3a20d97ecec52b3303cac9ea1cf73f",
+      "counts": "e49e4467f95eff3a282cd6239207aaedeaf5c871c4ba359c9759917fffcd93f4"
+    }
+  },
+  "cold": {
+    "one": {
+      "cold_pinned": false,
+      "counters": {
+        "drained": 1,
+        "local": 0,
+        "peak": 15,
+        "pending": 3841,
+        "published": 256,
+        "released": 2097152,
+        "reused": 0,
+        "sweeps": 1,
+        "switches": 256
+      },
+      "objects": 3841
+    },
+    "two-lru": {
+      "cold_pinned": false,
+      "counters": {
+        "drained": 1,
+        "local": 0,
+        "peak": 16,
+        "pending": 3841,
+        "published": 256,
+        "released": 2097152,
+        "reused": 0,
+        "sweeps": 1,
+        "switches": 256
+      },
+      "objects": 3841
+    },
+    "four-lru": {
+      "cold_pinned": false,
+      "counters": {
+        "drained": 1,
+        "local": 0,
+        "peak": 16,
+        "pending": 3841,
+        "published": 256,
+        "released": 2097152,
+        "reused": 0,
+        "sweeps": 1,
+        "switches": 256
+      },
+      "objects": 3841
+    },
+    "two-largest": {
+      "cold_pinned": true,
+      "counters": {
+        "drained": 0,
+        "local": 0,
+        "peak": 16,
+        "pending": 3841,
+        "published": 256,
+        "released": 0,
+        "reused": 0,
+        "sweeps": 1,
+        "switches": 1
+      },
+      "objects": 3841
+    },
+    "four-largest": {
+      "cold_pinned": true,
+      "counters": {
+        "drained": 0,
+        "local": 0,
+        "peak": 16,
+        "pending": 3841,
+        "published": 256,
+        "released": 0,
+        "reused": 0,
+        "sweeps": 1,
+        "switches": 1
+      },
+      "objects": 3841
+    },
+    "four-wide": {
+      "cold_pinned": false,
+      "counters": {
+        "drained": 1,
+        "local": 0,
+        "peak": 60,
+        "pending": 3841,
+        "published": 253,
+        "released": 2097152,
+        "reused": 0,
+        "sweeps": 1,
+        "switches": 256
+      },
+      "objects": 3841
+    }
+  },
+  "raw_sha256": "0e2dc700df28a2b71c5083b875280ae2d5b5cf4bc735280e9b75075d2aef3cb6",
+  "ended_utc": "2026-12-24T07:38:18.427027+00:00"
+}
