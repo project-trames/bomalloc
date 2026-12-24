@@ -1,0 +1,271 @@
+{
+  "schema": 2,
+  "label": null,
+  "os": "Linux",
+  "arch": "aarch64",
+  "started_utc": "2026-12-24T13:45:32.508200+00:00",
+  "cpu": "aarch64",
+  "libc": [
+    "glibc",
+    "2.39"
+  ],
+  "python": "3.12.3",
+  "rustflags": "",
+  "os_release": "7.0.0-44-generic",
+  "cpus": 6,
+  "page_bytes": 4096,
+  "rustc": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)",
+  "cc": "cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
+  "sqlite": "3.55.0",
+  "scale": 4,
+  "rounds": 6,
+  "seed": 1729,
+  "cases": [
+    [
+      "tiny",
+      1
+    ],
+    [
+      "hot",
+      1
+    ],
+    [
+      "hot",
+      4
+    ],
+    [
+      "page",
+      1
+    ],
+    [
+      "bulk",
+      1
+    ],
+    [
+      "bulk",
+      4
+    ],
+    [
+      "small-random",
+      1
+    ],
+    [
+      "small-random",
+      4
+    ],
+    [
+      "boundaries",
+      1
+    ],
+    [
+      "mixed",
+      1
+    ],
+    [
+      "mixed",
+      2
+    ],
+    [
+      "mixed",
+      4
+    ],
+    [
+      "mixed",
+      8
+    ],
+    [
+      "latency",
+      1
+    ],
+    [
+      "latency",
+      4
+    ],
+    [
+      "medium",
+      1
+    ],
+    [
+      "medium",
+      4
+    ],
+    [
+      "aligned",
+      1
+    ],
+    [
+      "zero",
+      1
+    ],
+    [
+      "resize",
+      1
+    ],
+    [
+      "large",
+      1
+    ],
+    [
+      "large-random",
+      1
+    ],
+    [
+      "large-random",
+      4
+    ],
+    [
+      "medium-random",
+      1
+    ],
+    [
+      "medium-random",
+      4
+    ],
+    [
+      "huge",
+      1
+    ],
+    [
+      "remote",
+      1
+    ],
+    [
+      "remote",
+      4
+    ],
+    [
+      "striped",
+      4
+    ],
+    [
+      "shuffled",
+      1
+    ],
+    [
+      "shuffled",
+      4
+    ],
+    [
+      "handoff",
+      2
+    ],
+    [
+      "fanout",
+      5
+    ],
+    [
+      "fanin",
+      5
+    ],
+    [
+      "ring",
+      4
+    ],
+    [
+      "churn",
+      1
+    ],
+    [
+      "json",
+      1
+    ],
+    [
+      "json",
+      4
+    ],
+    [
+      "index",
+      1
+    ],
+    [
+      "index",
+      4
+    ],
+    [
+      "tree",
+      1
+    ],
+    [
+      "tree",
+      4
+    ],
+    [
+      "messages",
+      2
+    ],
+    [
+      "messages",
+      5
+    ],
+    [
+      "c-hot",
+      1
+    ],
+    [
+      "c-mixed",
+      1
+    ],
+    [
+      "c-resize",
+      1
+    ],
+    [
+      "sqlite",
+      1
+    ],
+    [
+      "burst",
+      1
+    ],
+    [
+      "pinned",
+      1
+    ],
+    [
+      "fragmented",
+      1
+    ],
+    [
+      "large-live",
+      1
+    ],
+    [
+      "idle-workers",
+      64
+    ],
+    [
+      "idle-mixed",
+      16
+    ],
+    [
+      "large-wave",
+      4
+    ]
+  ],
+  "source_sha256": "82196a176eeafc0d0e1d7575763850f6e398c8fbffc5664dd5b98fedce7f683d",
+  "runner_sha256": "a6e1def8a76e0ddb4a115a4088ef76b989765a889b3157e152b7ab21031e370e",
+  "binary_sha256": {
+    "bomalloc-compare": "af09d31bae760401208b2d8b2b3954be4289cb7f328230bef1dfc0892c2afc9c",
+    "c-api": "4afc376b098f124f9a28bd32f61a1f56c12ccbee154b0542fa0c61c9c66813b4",
+    "app-bo": "d8f066fd3626cdc4802075da5a3e330915669856d3f3a1598251cfa01985beef",
+    "app-mi": "55b368fef3b33ef87922cda98ef5f4b6de76505892e8882bef564f3d6eb29111",
+    "app-je": "4110c330208f8bfacb0aaf4ce28edbd5231c25a2e8a6c5f1fd259a68e7476b06",
+    "app-sn": "7468c102c1cffc29308b196a627a9b5a187f1e21a3de0657053a72e85139ece9",
+    "app-rp": "aa69c63d74ca18b6f978c3a5a146a08e7bc0ad5fa834b735897328bb8aadc49e",
+    "app-sys": "3b6cb377eb87a6e989866d46c1f50b4b4525d9caa0e65d9961d7deae7b313fe5"
+  },
+  "allocators": [
+    "bo",
+    "mi",
+    "je",
+    "sn",
+    "rp",
+    "sys"
+  ],
+  "archives": {
+    "snmalloc-0.7.6": "41eb07b22c835051e7f28e812b2436c56f7476fe1dde4aeafb5a5c1ebcec1547",
+    "rpmalloc-2.0.1": "7e91cac119f34a4c49f74c9c6eef305601871f470f65c76dd31f0c5c49db7360"
+  },
+  "cxx": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
+  "raw_sha256": "a125e657ac77d64827cd018b5ed77fd330599a184c684964111c6533c37ef31e"
+}

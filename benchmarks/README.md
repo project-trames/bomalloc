@@ -5,6 +5,8 @@ This separate workspace compares bomalloc, mimalloc 3.7.3, tikv-jemallocator
 allocator. The comparison tools and their native libraries are excluded
 from the allocator's dependency graph.
 
+See the [6ea2fe3 ARM64 report](results/6ea2fe3/README.md) for the six-allocator and Rust comparisons, resize, address span and Linux THP experiments ([offline viewer](results/6ea2fe3/index.html)).
+
 See the [four-platform comparison](results/README.md) for 7,040 samples,
 including the [full ratio tables](results/tables.md) and [offline viewer](results/index.html).
 Open the HTML file from your local checkout. The separate

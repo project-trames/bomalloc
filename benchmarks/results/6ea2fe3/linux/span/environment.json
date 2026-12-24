@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "revision": "82196a176eeafc0d0e1d7575763850f6e398c8fbffc5664dd5b98fedce7f683d",
+  "scripts": "969e5b79a14f27c9725b5764e2c9d99d3d35b422f725687ef99c2c755f1588ab",
+  "rounds": 12,
+  "seed": 409627,
+  "host": "Linux",
+  "arch": "aarch64",
+  "cpu": "aarch64",
+  "cpus": 6,
+  "os_release": "7.0.0-44-generic",
+  "page_bytes": 4096,
+  "rustflags": "",
+  "rustc": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)",
+  "started_utc": "2026-12-24T13:50:17.020817+00:00",
+  "overcommit_memory": "0",
+  "overcommit_ratio": "50",
+  "mem_total_kib": 8104396,
+  "binary": "98010d55f9ccfea13ea65550fd40d04636a2f8790db7f555a05a8da85c9328ae",
+  "raw_sha256": "4d48cdb035b66feb2c9c0b4530735ecba523f401a876a35bcd56fc180fe55e58",
+  "ended_utc": "2026-12-24T13:50:29.203481+00:00"
+}

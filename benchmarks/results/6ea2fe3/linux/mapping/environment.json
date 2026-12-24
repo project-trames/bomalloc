@@ -1,0 +1,43 @@
+{
+  "schema": 2,
+  "revision": "82196a176eeafc0d0e1d7575763850f6e398c8fbffc5664dd5b98fedce7f683d",
+  "scripts": "d3a7ad71c34d0078f6d720f4734a3175393e459f4e385553ffcb0b59088d0239",
+  "rounds": 12,
+  "scale": 4,
+  "seed": 409627,
+  "host": "Linux",
+  "arch": "aarch64",
+  "cpu": "aarch64",
+  "cpus": 6,
+  "os_release": "7.0.0-44-generic",
+  "page_bytes": 4096,
+  "rustflags": "",
+  "thp": {
+    "enabled": "always [madvise] never",
+    "defrag": "always defer defer+madvise [madvise] never",
+    "hpage_pmd_size": "2097152",
+    "hugepages-2048kB/enabled": "always [inherit] madvise never"
+  },
+  "rustc": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)",
+  "started_utc": "2026-12-24T13:50:29.241821+00:00",
+  "binaries": {
+    "ordinary": {
+      "allocator-lab": "23d0c034defbbed3768cbda563d643f1807760a24445168a402fc6d232ec5770",
+      "bomalloc-compare": "809528f2418c3b0344282968262d7b37aacdd7e7cada862bb1d27df9770890b7"
+    },
+    "depth3": {
+      "allocator-lab": "de75723f1a5e9a164ce43120d0e5b44448346eaa0a08f5e9ce4e069bbd896ab5",
+      "bomalloc-compare": "933cf080513fad5bc31b66b7c26e9e881867a4195b5304bc1eab00a086b05132"
+    },
+    "default": {
+      "allocator-lab": "33febfe9cb9b33f59c26500b6b2e7f951f933f2702f2cf888e29874a6e325190",
+      "bomalloc-compare": "0d30a57a04dc3c64227aabbc914a71d0627929d2782cb982df1ad5ace73f6aed"
+    },
+    "depth15": {
+      "allocator-lab": "2719dab4eabbb72ac4e5c505b336c18681b3708e9dd4179abc91bb901604c7e4",
+      "bomalloc-compare": "02b46b383ee14981901545e6f9018a6b4c76b855c898367a304dfc3ac10cf2cc"
+    }
+  },
+  "raw_sha256": "9892c09be185ee5ec4dadc55921170b2e852f449c5002fa0c31fd4782431d815",
+  "ended_utc": "2026-12-24T13:51:04.916647+00:00"
+}

@@ -1,0 +1,50 @@
+{
+  "schema": 2,
+  "os": "Darwin",
+  "arch": "arm64",
+  "cpu": "arm",
+  "os_release": "27.0.0",
+  "cpus": 12,
+  "page_bytes": 16384,
+  "rustc": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)",
+  "rustflags": "",
+  "started": "2026-12-24T13:44:54.103581+00:00",
+  "rounds": 6,
+  "scale": 4,
+  "seed": 1729,
+  "cases": [
+    [
+      "resize",
+      1
+    ],
+    [
+      "resize-8",
+      1
+    ],
+    [
+      "resize-64",
+      1
+    ],
+    [
+      "resize-256",
+      1
+    ],
+    [
+      "regrow",
+      1
+    ]
+  ],
+  "allocators": [
+    "bo",
+    "ferroc",
+    "talc"
+  ],
+  "source_sha256": "2e6e0683fc29a978f7df566802778296b0ee25f0cbe9de978f15f8f268de1184",
+  "binary_sha256": {
+    "rust-peers": "de9c73fc93013b070e2543e539a37f0b48bab9dfd405a53734ec9e8c6af65eaa",
+    "app-bo": "cd1e52a6b357d1f1d3036c57d42fb4ed7a134c7782c78b60407de884c6fdc8d1",
+    "app-ferroc": "7db59448637c330fd47ebb5d96abd56df2b91c5ecb67da6c59a9c2358bb8a717",
+    "app-talc": "bb5699babae523934f8a8b492b2ae8834e9b566bba9d0143175c96a506c80770"
+  },
+  "raw_sha256": "890d8eee5936a748794f148be7d82c6ba3fb3ebbb0df4643d2be15dc0978a555"
+}

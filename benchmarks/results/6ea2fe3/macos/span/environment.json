@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "revision": "00a789d35d2918105f5d2a25611c9bd7162065b60c0599e11c9a427edce7208e",
+  "scripts": "969e5b79a14f27c9725b5764e2c9d99d3d35b422f725687ef99c2c755f1588ab",
+  "rounds": 12,
+  "seed": 409627,
+  "host": "Darwin",
+  "arch": "arm64",
+  "cpu": "arm",
+  "cpus": 12,
+  "os_release": "27.0.0",
+  "page_bytes": 16384,
+  "rustflags": "",
+  "rustc": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)",
+  "started_utc": "2026-12-24T13:44:43.570245+00:00",
+  "binary": "29ccaa09a4daf3ecea0339066f5351bfa1b189052dce9e195d4fe2a2afe00b04",
+  "raw_sha256": "3b644367ac1cd6e9f02088acae1b08c19e661d64ac0d1b6b7643033327c033b9",
+  "ended_utc": "2026-12-24T13:44:53.993551+00:00"
+}
