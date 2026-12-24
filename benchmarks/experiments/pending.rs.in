@@ -1,0 +1,137 @@
+// The experiment driver supplies SLOTS, LIMIT and LARGEST as constants.
+// All groups together obey the same 16 KiB limit, even for mixed sizes.
+#[derive(Clone, Copy)]
+struct Group {
+    word: *const AtomicU64,
+    mask: u64,
+    last: u32,
+    bytes: u16,
+    len: u8,
+}
+
+const EMPTY_GROUP: Group = Group {
+    word: core::ptr::null(),
+    mask: 0,
+    last: 0,
+    bytes: 0,
+    len: 0,
+};
+
+pub(crate) struct Pending {
+    groups: [Group; SLOTS],
+    recent: usize,
+    tick: u32,
+    bytes: u16,
+    objects: u8,
+    enabled: bool,
+}
+
+impl Pending {
+    pub const fn new(enabled: bool) -> Self {
+        Self {
+            groups: [EMPTY_GROUP; SLOTS],
+            recent: 0,
+            tick: 0,
+            bytes: 0,
+            objects: 0,
+            enabled,
+        }
+    }
+
+    // LRU, or largest by object count with an LRU tie break. The age
+    // can wrap and is used for victim choice only, never for ownership.
+    #[inline]
+    fn victim(&self) -> usize {
+        let mut best = 0;
+        for i in 1..SLOTS {
+            let a = &self.groups[i];
+            let b = &self.groups[best];
+            if a.len != 0
+                && (b.len == 0
+                    || (LARGEST && a.len > b.len)
+                    || ((!LARGEST || a.len == b.len)
+                        && self.tick.wrapping_sub(a.last) > self.tick.wrapping_sub(b.last)))
+            {
+                best = i;
+            }
+        }
+        best
+    }
+
+    #[inline]
+    fn publish(&mut self, i: usize) {
+        let group = core::mem::replace(&mut self.groups[i], EMPTY_GROUP);
+        self.objects -= group.len;
+        self.bytes -= group.bytes;
+        #[cfg(feature = "bench-counters")]
+        crate::inspect::PUBLISHED.fetch_add(1, Ordering::Relaxed);
+        // SAFETY: every unpublished bit pins this exact word. All private
+        // state was cleared before the final access to that word.
+        protocol::publish_returns(unsafe { &*group.word }, group.mask);
+    }
+
+    // SAFETY: block is a unique outstanding allocation of this class.
+    #[inline]
+    pub unsafe fn push(&mut self, block: *mut u8, class: Class) {
+        let (word, mask) = unsafe { Slot::target(slot_of(block), block, class.stride) };
+        if !self.enabled {
+            #[cfg(feature = "bench-counters")]
+            crate::inspect::PUBLISHED.fetch_add(1, Ordering::Relaxed);
+            return protocol::publish_returns(unsafe { &*word }, mask);
+        }
+        #[cfg(feature = "bench-counters")]
+        {
+            crate::inspect::PENDING.fetch_add(1, Ordering::Relaxed);
+            let prior = self.groups[self.recent].word;
+            if !prior.is_null() && prior != word {
+                crate::inspect::SWITCHES.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        while self.bytes as usize + class.stride > 16 * 1024 {
+            self.publish(self.victim());
+        }
+        let mut i = self.recent;
+        if self.groups[i].word != word {
+            i = self
+                .groups
+                .iter()
+                .position(|g| g.word == word)
+                .or_else(|| self.groups.iter().position(|g| g.len == 0))
+                .unwrap_or_else(|| {
+                    let v = self.victim();
+                    self.publish(v);
+                    v
+                });
+            self.recent = i;
+        }
+        self.tick = self.tick.wrapping_add(1);
+        let group = &mut self.groups[i];
+        group.word = word;
+        group.mask |= mask;
+        group.len += 1;
+        group.last = self.tick;
+        group.bytes += class.stride as u16;
+        self.bytes += class.stride as u16;
+        self.objects += 1;
+        #[cfg(feature = "bench-counters")]
+        {
+            assert!(self.objects <= LIMIT && self.bytes <= 16 * 1024);
+            assert_eq!(group.len as u32, group.mask.count_ones());
+            crate::inspect::PEAK.fetch_max(self.objects as usize, Ordering::Relaxed);
+        }
+        if group.len == 16 {
+            self.publish(i);
+        } else if self.objects == LIMIT || self.bytes == 16 * 1024 {
+            self.publish(self.victim());
+        }
+    }
+
+    pub fn flush(&mut self) {
+        for i in 0..SLOTS {
+            if self.groups[i].len != 0 {
+                self.publish(i);
+            }
+        }
+        debug_assert_eq!((self.objects, self.bytes), (0, 0));
+    }
+}

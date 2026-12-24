@@ -5,6 +5,9 @@ mod layout;
 #[allow(dead_code)]
 #[path = "../ops.rs"]
 mod ops;
+#[cfg(feature = "counts")]
+#[path = "../lab/pins.rs"]
+mod pins;
 #[path = "../resident.rs"]
 mod resident;
 #[path = "../lab/retention.rs"]
@@ -32,6 +35,8 @@ fn main() {
     let scale = args[4].parse::<usize>().unwrap();
     assert!((1..=16).contains(&scale));
     let row = match args[1].as_str() {
+        #[cfg(feature = "counts")]
+        "pins" => pins::probe(),
         "layout" => layout::run(&args[2], &args[3], scale),
         "roles" | "huge" => retention::run(&args[1], &args[2], &args[3], scale),
         "order" | "line" | "remote" | "packets" => {

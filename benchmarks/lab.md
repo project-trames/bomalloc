@@ -93,6 +93,38 @@ outstanding objects reclaimed by a drain or retirement, the largest
 private batch, sweeps and released bytes. The release operation is a
 single atomic fetch-or. There is no compare-exchange retry statistic.
 
+## Alternate publication policies
+
+```sh
+python3 -B benchmarks/experiments/pending.py target/pending --verify-source
+python3 -B benchmarks/experiments/pending.py target/pending --report-only
+```
+
+This opt-in experiment creates a temporary copy of the workspace, builds
+the unmodified single-word control and substitutes the template only in
+that copy. Changing the internals of Pending may require adapting the
+template. The default 12 rounds give every variant two turns in each
+position. The cold probe and the counted trials run separately from
+timing. No candidate is linked into the published allocator.
+
+The two- and four-word versions check the last hit first. When full they
+publish the least recently used group or the largest by object count
+(ties use recency). All share a 16 KiB limit on the sum of the strides.
+The first five variants also share a 16-object limit. `four-wide` allows
+64 in total, keeping the 16-object limit per word. Peak is the number
+just before a possible publication, across all words in one context.
+The same-budget variants may publish one partial group and keep the others.
+
+Before timing each variant, the probe checks mixed strides, an arena
+with no room to grow, an explicit flush, a domain switch and destruction
+of the returning local. It then offers a single object from a different
+segment, followed by fifteen objects from each of 256 other words.
+Collection while the consumer is parked tests whether that cold object
+still pins a segment. The consumer then publishes all pending returns
+and the test requires complete reclamation. This gives a concrete lower
+bound on how long a cold group can linger. No background worker or
+wall-clock deadline for reclamation is assumed.
+
 ## Worker retention and huge mappings
 
 Four workers keep buffered locals with hosted-style automatic collection
