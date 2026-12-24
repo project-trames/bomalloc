@@ -36,6 +36,7 @@ toolchains. The Windows job uses native Python, Rust for
 python3 benchmarks/run.py target/six --extended --rounds 6 --scale 4
 python3 benchmarks/run.py target/trial --rounds 8 --scale 4
 python3 benchmarks/run.py target/trial --report-only
+python3 benchmarks/run.py target/growth --cases resize resize-8 resize-64 resize-256 regrow
 python3 benchmarks/run.py target/focus --cases hot mixed fanout sqlite pinned
 python3 -B benchmarks/test_runner.py
 python3 -B benchmarks/summary.py --check
@@ -128,6 +129,8 @@ otherwise stated.
 | aligned | 3000 bytes aligned to 4 KiB or 64 KiB in a 128-entry window |
 | zero | Zeroed 128 B to 64 KiB, verify and dirty one byte per 4096 B |
 | resize | 48 B, eight resizes up to 64 KiB and down to 128 B, check preservation |
+| resize-8, resize-64, resize-256 (opt-in) | Same sequence in lockstep for 8, 64 or 256 live objects. One operation per object lifetime |
+| regrow (opt-in) | One operation shrinks a 256 KiB allocation to 64 KiB and grows it back, checking its first byte after each resize |
 | large | 2, 3 and 4 MiB, write one byte per 4096 B, immediate release |
 | large-random | Per worker replace one of six live 1–12 MiB allocations, writing every 4096 B |
 | huge | 17, 24 and 48 MiB, write one byte per 4096 B and free immediately. These bypass the region cache and may reuse the hosted heap's single spare mapping |

@@ -210,6 +210,17 @@ starts where space was just returned. A failed search skips a second
 scan if no slab was reclaimed. The slice summary can also reject
 requests whose necessary intervening whole slices are unavailable.
 
+A resize between page runs keeps the start address when the page count
+shrinks. Growth tries the original segment's shard once. The live prefix
+pins that segment. Under the guard, the visitor reaps published returns
+and checks the whole adjacent suffix before reserving it. Private caches,
+slabs and other live runs remain occupied. Growth uses the ordinary page
+reservation and reuse advice, with callbacks after releasing the guard.
+It adds no free space and cannot invalidate a failed-search hint. A busy
+shard, locality mismatch, pending advice, occupied suffix or segment
+boundary sends the request through the ordinary allocate-copy-free
+path. Failure leaves the original run intact.
+
 The segment is empty only when its header is the sole occupied slice.
 An empty leased slice still occupies space. Once detached, a segment
 can be returned without touching its header again. The arena also clears

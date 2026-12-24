@@ -110,3 +110,35 @@ fn advice_pins_territory_but_allows_remote_release_and_growth() {
     });
     assert_eq!(arena.collect(), 2 * SEGMENT_SIZE);
 }
+
+#[test]
+fn regrowth_skips_inflight_discard_and_restores_only_the_tail() {
+    let log = Recording::new(Some(Barrier::new(2)));
+    let arena = Arena::new(&log, SEGMENT_SIZE);
+    let mut local = arena.local();
+    let full = Layout::from_size_align(8 * SLICE_SIZE, 4 * SLICE_SIZE).unwrap();
+    let small = Layout::from_size_align(SLICE_SIZE, full.align()).unwrap();
+    let original = local.try_alloc(full).unwrap();
+    let p = unsafe { local.try_realloc(original, full, small.size()).unwrap() };
+    assert_eq!(p, original);
+    unsafe { p.as_ptr().write(42) };
+    std::thread::scope(|scope| {
+        let collector = scope.spawn(|| arena.collect());
+        let pause = log.pause.as_ref().unwrap();
+        pause.wait();
+        let result = unsafe { local.try_realloc(p, small, full.size()) };
+        pause.wait();
+        assert!(result.is_none());
+        assert_eq!(collector.join().unwrap(), 0);
+    });
+    let q = unsafe { local.try_realloc(p, small, full.size()).unwrap() };
+    assert_eq!(q, p);
+    assert_eq!(log.discarded.load(Ordering::Relaxed), 7 * SLICE_SIZE);
+    assert_eq!(log.reused.load(Ordering::Relaxed), 7 * SLICE_SIZE);
+    unsafe {
+        assert_eq!(q.as_ptr().read(), 42);
+        q.as_ptr().add(full.size() - 1).write(19);
+        local.deallocate(q, full);
+    }
+    assert_eq!(arena.collect(), SEGMENT_SIZE);
+}

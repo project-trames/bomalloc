@@ -42,6 +42,9 @@ SUITES = {"Rust allocation workloads": MICRO,
           "C allocation APIs and SQLite": C_ABI}
 CASES = [(name, n) for suite in [*SUITES.values(), MEMORY]
          for name, threads in suite.items() for n in threads]
+# Keep the published balanced matrix stable. Select these with --cases.
+RESIZE_CASES = [(name, 1) for name in ("resize-8", "resize-64", "resize-256", "regrow")]
+MICRO.update({name: [n] for name, n in RESIZE_CASES})
 POINTS = ["before", "full", "freed", "idle", "trimmed", "final"]
 KEYS = ["case", "threads", "round", "order", "allocator", "operations",
         "elapsed_ns", "checksum", "p50_ns", "p95_ns", "p99_ns", "p999_ns",
@@ -126,9 +129,11 @@ def run(args):
     env = {k: v for k, v in os.environ.items() if not k.startswith(
         ("MIMALLOC_", "MALLOC_", "_RJEM_", "JEMALLOC_", "DYLD_", "LD_PRELOAD", "Malloc"))}
     names = EXTENDED if args.extended else NAMES
-    selected = [(c, n) for c, n in CASES if not args.cases or c in args.cases]
-    if args.cases and set(args.cases) - {c for c, _ in selected}:
-        raise ValueError("unknown case")
+    selected = CASES
+    if args.cases:
+        selected = [(c, n) for c, n in CASES + RESIZE_CASES if c in args.cases]
+        if set(args.cases) - {c for c, _ in selected}:
+            raise ValueError("unknown case")
     if args.rounds < 1 or args.scale < 1:
         raise ValueError("rounds and scale must be positive")
     source_hash = digest()
@@ -201,7 +206,7 @@ def read_samples(out, meta, names):
     expected = [tuple(x) for x in meta["cases"]]
     if not expected or len(set(expected)) != len(expected) or meta["rounds"] < 1:
         raise ValueError("missing or duplicate cases or invalid round count")
-    if meta.get("schema") == 2 and any(x not in CASES for x in expected):
+    if meta.get("schema") == 2 and any(x not in CASES + RESIZE_CASES for x in expected):
         raise ValueError("unknown benchmark configuration")
     if meta.get("schema") == 2 and observed != list(schedule(expected, meta["rounds"], meta["seed"], names)):
         raise ValueError("incomplete run or unexpected allocator order")

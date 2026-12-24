@@ -75,7 +75,7 @@ pub extern "C" fn bo_allocator_abi_version() -> u32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn bo_allocator_initialize() -> i32 {
-    Heap.flush();
+    // The arena is static and thread-local caches initialize lazily.
     0
 }
 

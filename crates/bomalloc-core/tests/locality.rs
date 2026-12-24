@@ -114,3 +114,26 @@ fn declined_hint_rolls_back_charge_and_reuses_neutral_space() {
     assert_eq!(arena.collect(), SEGMENT_SIZE);
     assert_eq!(arena.reserved(), 0);
 }
+
+#[test]
+fn page_growth_respects_a_changed_domain() {
+    let source = Placement::default();
+    let arena = Arena::new(&source, 2 * SEGMENT_SIZE);
+    let mut local = arena.local_buffered();
+    let full = Layout::from_size_align(65536, 16).unwrap();
+    let small = Layout::from_size_align(8192, 16).unwrap();
+    local.set_locality(Some(1));
+    let p = local.try_alloc(full).unwrap();
+    unsafe {
+        let shrunk = local.try_realloc(p, full, small.size()).unwrap();
+        let same = local.try_realloc(shrunk, small, full.size()).unwrap();
+        assert_eq!(same, p);
+        let shrunk = local.try_realloc(same, full, small.size()).unwrap();
+        local.set_locality(Some(2));
+        let moved = local.try_realloc(shrunk, small, full.size()).unwrap();
+        assert_ne!(segment(moved.as_ptr()), segment(p.as_ptr()));
+        local.deallocate(moved, full);
+    }
+    assert_eq!(source.requests.lock().unwrap().as_slice(), &[1, 2]);
+    assert_eq!(arena.collect(), 2 * SEGMENT_SIZE);
+}

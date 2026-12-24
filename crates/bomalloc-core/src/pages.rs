@@ -136,13 +136,29 @@ impl Map {
 
     pub fn take_pages(&mut self, count: usize, align: usize) -> Option<usize> {
         let start = self.find_pages(count, align)?;
+        self.reserve(start, count);
+        Some(start)
+    }
+
+    // Check the entire suffix before changing even the first word.
+    pub fn try_extend(&mut self, start: usize, count: usize) -> bool {
+        let mut free = true;
+        parts(start, count, |word, bits| {
+            free &= self.words[word] & bits == 0
+        });
+        if free {
+            self.reserve(start, count);
+        }
+        free
+    }
+
+    fn reserve(&mut self, start: usize, count: usize) {
         parts(start, count, |word, bits| self.words[word] |= bits);
         let first = start / PER_SLICE;
         let last = (start + count - 1) / PER_SLICE;
         let mask = (u64::MAX << first) & (u64::MAX >> (63 - last));
         self.occupied |= mask;
         self.touched |= mask;
-        Some(start)
     }
 
     pub fn advice(&mut self, kind: crate::Advice) -> u64 {

@@ -207,7 +207,7 @@ impl<S: SegmentSource> Arena<S> {
             // A miss in one preferred domain says nothing about the rest.
             let bound = if preferred.is_none() { pages } else { 0 };
             let value = self.directory.find(hint, bound, |visit| {
-                if preferred.is_some() && visit.locality() != preferred {
+                if !visit.matches_locality(preferred) {
                     return None;
                 }
                 let result = request(visit)?;
@@ -623,6 +623,16 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
                 }
                 return Some(ptr);
             }
+            (Route::Pages { count: a, .. }, Route::Pages { count: b, .. }) => {
+                // SAFETY: growth only appends pages to this live run.
+                if unsafe {
+                    self.arena
+                        .directory
+                        .try_grow(ptr, a, b, self.locality, &self.arena.source)
+                } {
+                    return Some(ptr);
+                }
+            }
             _ => {}
         }
         let replacement = self.try_alloc(new)?;
@@ -648,7 +658,8 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
             self.returned(count * crate::PAGE_SIZE);
         } else {
             // SAFETY: this is an entire non-pooled allocation.
-            unsafe { self.arena.deallocate(ptr, layout) };
+            debug_assert!(matches!(route(layout), Route::Direct));
+            unsafe { self.arena.release(ptr, layout) };
         }
     }
 

@@ -83,6 +83,7 @@ fn mixed(a: impl Alloc, n: usize, seed: usize, name: &str) -> Sample {
 }
 
 pub fn run(a: impl Alloc, name: &str, scale: usize, worker: usize) -> Sample {
+    const RESIZES: [usize; 8] = [64, 256, 1024, 4096, 16384, 65536, 8192, 128];
     let count = match name {
         "tiny" | "hot" | "page" => {
             let size = match name {
@@ -196,12 +197,48 @@ pub fn run(a: impl Alloc, name: &str, scale: usize, worker: usize) -> Sample {
             }
             n
         }
+        "resize-8" | "resize-64" | "resize-256" => {
+            let width = match name {
+                "resize-8" => 8,
+                "resize-64" => 64,
+                _ => 256,
+            };
+            let n = 16_384 * scale;
+            let mut live = Vec::with_capacity(width);
+            for _ in 0..n / width {
+                for _ in 0..width {
+                    let b = Block::new(a, 48, 16);
+                    b.touch();
+                    live.push(b);
+                }
+                for size in RESIZES {
+                    for b in &mut live {
+                        b.resize(a, size);
+                    }
+                }
+                for b in live.drain(..) {
+                    b.free(a);
+                }
+            }
+            n
+        }
+        "regrow" => {
+            let n = 4096 * scale;
+            let mut b = Block::new(a, 256 * 1024, 16);
+            b.touch();
+            for _ in 0..n {
+                b.resize(a, 64 * 1024);
+                b.resize(a, 256 * 1024);
+            }
+            b.free(a);
+            n
+        }
         "resize" => {
             let n = 16_384 * scale;
             for _ in 0..n {
                 let mut b = Block::new(a, 48, 16);
                 b.touch();
-                for size in [64, 256, 1024, 4096, 16384, 65536, 8192, 128] {
+                for size in RESIZES {
                     b.resize(a, size);
                 }
                 b.free(a);

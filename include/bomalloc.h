@@ -14,6 +14,7 @@ extern "C" {
 /* Use only bo_free/bo_realloc on bo_* pointers. Errors return NULL or a
  * status code. These named APIs do not promise to set errno. */
 uint32_t bo_allocator_abi_version(void);
+/* Optional and idempotent. Preserves the calling thread's cache. */
 int32_t bo_allocator_initialize(void);
 void *bo_malloc(size_t size);
 void *bo_calloc(size_t count, size_t size);

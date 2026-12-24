@@ -145,3 +145,64 @@ fn smaller_runs_and_new_heads_are_still_considered() {
     assert_eq!(segment(take(&arena, 248).as_ptr()), segment(first.as_ptr()));
     assert_eq!(arena.reserved(), 17 * SEGMENT_SIZE);
 }
+
+#[test]
+fn growth_checks_the_entire_suffix_before_reserving_any_pages() {
+    let backing = Backing::default();
+    let arena = Arena::new(&backing, SEGMENT_SIZE);
+    let mut local = arena.local();
+    // Fill the segment. The only gap after the remote return crosses
+    // multiple words and ends partway through a slice.
+    let fence = take(&arena, 13);
+    let gap = Owned::new(take(&arena, 128), layout(128));
+    let p = take(&arena, 64);
+    let low = take(&arena, 256);
+    let bottom = take(&arena, 43);
+    std::thread::scope(|scope| {
+        let arena = &arena;
+        scope.spawn(move || {
+            let (ptr, l) = gap.into_parts();
+            unsafe { arena.deallocate(ptr, l) };
+        });
+    });
+    unsafe {
+        p.as_ptr().write(31);
+        fence.as_ptr().write(53);
+        assert!(local.try_realloc(p, layout(64), 193 * PAGE_SIZE).is_none());
+        assert_eq!(p.as_ptr().read(), 31);
+        let q = local.try_realloc(p, layout(64), 192 * PAGE_SIZE).unwrap();
+        assert_eq!(q, p);
+        assert_eq!(q.as_ptr().read(), 31);
+        q.as_ptr().add(192 * PAGE_SIZE - 1).write(12);
+        assert_eq!(fence.as_ptr().read(), 53);
+        assert!(arena.try_zeroed_pages(1, 1).is_none());
+        for (ptr, n) in [(q, 192), (fence, 13), (low, 256), (bottom, 43)] {
+            arena.deallocate(ptr, layout(n));
+        }
+    }
+    assert_eq!(arena.collect(), SEGMENT_SIZE);
+}
+
+#[test]
+fn growth_never_consumes_cached_pages_or_crosses_the_segment_end() {
+    let backing = Backing::default();
+    let arena = Arena::new(&backing, SEGMENT_SIZE);
+    let mut cache = arena.local_buffered();
+    let mut local = arena.local();
+    let upper = cache.try_alloc(layout(8)).unwrap();
+    let p = take(&arena, 8);
+    unsafe {
+        cache.deallocate(upper, layout(8));
+        p.as_ptr().write(77);
+        let q = local.try_realloc(p, layout(8), 16 * PAGE_SIZE).unwrap();
+        assert_ne!(q, p);
+        assert_eq!(q.as_ptr().read(), 77);
+        let top = cache.try_alloc(layout(8)).unwrap();
+        assert_eq!(top, upper);
+        let moved = local.try_realloc(top, layout(8), 16 * PAGE_SIZE).unwrap();
+        assert_ne!(moved, top);
+        local.deallocate(moved, layout(16));
+        local.deallocate(q, layout(16));
+    }
+    assert_eq!(arena.collect(), SEGMENT_SIZE);
+}

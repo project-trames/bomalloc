@@ -392,6 +392,13 @@ impl Bin {
     }
 }
 
+// SAFETY: block belongs to a live page run, pinning the segment.
+pub(crate) unsafe fn page_home(block: *mut u8) -> (NonNull<Header>, usize) {
+    let base = unsafe { NonNull::new_unchecked(base_of(block)) };
+    // SAFETY: the shard is immutable once published.
+    (base, unsafe { base.as_ref().shard })
+}
+
 // SAFETY: block and count describe exactly one live page run owned by
 // this directory. Only the directory can be accessed after publication.
 pub(crate) unsafe fn return_pages(
@@ -400,11 +407,9 @@ pub(crate) unsafe fn return_pages(
     count: usize,
 ) -> usize {
     let page = block.addr() % SEGMENT_SIZE / PAGE_SIZE;
-    let header = base_of(block);
-    // SAFETY: read the immutable index while the run pins the segment.
-    let home = unsafe { (*header).shard };
     // SAFETY: all unpublished pages still pin the segment.
-    unsafe { &(*header).pages }.publish(page, count);
+    let (header, home) = unsafe { page_home(block) };
+    unsafe { &header.as_ref().pages }.publish(page, count);
     directory.returned(home);
     home
 }
@@ -474,9 +479,9 @@ impl Visit {
         }
     }
 
-    pub fn locality(&self) -> Option<u32> {
+    pub fn matches_locality(&self, preferred: Option<u32>) -> bool {
         // SAFETY: a live visitor pins this immutable publication tag.
-        unsafe { self.base.as_ref().locality }
+        preferred.is_none() || unsafe { self.base.as_ref().locality == preferred }
     }
 
     pub fn has_slabs(&self) -> bool {
@@ -501,8 +506,13 @@ impl Visit {
             released &= released - 1;
             let slot = &header.slots[idx];
             // SAFETY: no outstanding lease; a new lease requires this visitor.
-            if wanted.is_some_and(|class| unsafe { slot.adopt(class) }) {
-                return Some(idx);
+            if wanted.is_some_and(|class| unsafe { slot.matches(class) }) {
+                if unsafe { slot.adopt() } {
+                    return Some(idx);
+                }
+                // A full matching slice just scanned its inbox. As with
+                // a concurrent lease drop, revisit late returns next time.
+                continue;
             }
             if unsafe { slot.retire() } {
                 area.slabs &= !(1 << idx);
@@ -565,6 +575,15 @@ impl Visit {
         };
         // SAFETY: this reservation pins a disjoint range until returned.
         Some(unsafe { self.base.cast::<u8>().add(first * PAGE_SIZE) })
+    }
+
+    pub fn try_extend(&mut self, start: usize, count: usize) -> bool {
+        // SAFETY: the shard guard excludes other map writers. Only
+        // published returns are reusable, never blocks still in bins.
+        let header = unsafe { self.base.as_ref() };
+        let area = unsafe { &mut *header.territory.get() };
+        area.map.reap(&header.pages);
+        area.map.try_extend(start, count)
     }
 
     pub fn empty(&mut self) -> bool {

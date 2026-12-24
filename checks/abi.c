@@ -3,6 +3,13 @@
 #include <pthread.h>
 #include <string.h>
 
+static void *collect_elsewhere(void *unused) {
+    (void)unused;
+    bo_collect();
+    assert(bo_reserved_bytes() != 0);
+    return NULL;
+}
+
 static void *consume(void *p) {
     assert(bo_malloc_usable_size(p) == 8193);
     bo_free(p);
@@ -93,7 +100,17 @@ static void *warm_and_exit(void *unused) {
 int main(void) {
     assert(bo_allocator_abi_version() == BO_ALLOCATOR_ABI_VERSION);
     assert(bo_allocator_initialize() == BO_OK);
+    void *cached = bo_malloc(64);
+    assert(cached);
+    bo_free(cached);
+    assert(bo_allocator_initialize() == BO_OK);
+    assert(bo_allocator_initialize() == BO_OK);
+    // Another thread cannot collect our cached block or lease.
     pthread_t warm;
+    assert(!pthread_create(&warm, NULL, collect_elsewhere, NULL));
+    assert(!pthread_join(warm, NULL));
+    bo_collect();
+    assert(!bo_reserved_bytes());
     assert(!pthread_create(&warm, NULL, warm_and_exit, NULL));
     assert(!pthread_join(warm, NULL));
     bo_collect();

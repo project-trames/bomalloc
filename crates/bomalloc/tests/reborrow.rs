@@ -46,7 +46,18 @@ fn resize_can_extend_the_old_view_and_shrink_a_page_run() {
             assert!(!next.is_null());
             assert_eq!(next.read(), 71);
             next.add(new - 1).write(9);
-            Heap.dealloc(next, Layout::from_size_align(new, 16).unwrap());
+            let resized = Layout::from_size_align(new, 16).unwrap();
+            if new < size {
+                // A reference to the shortened prefix cannot cover the tail.
+                let short = std::slice::from_raw_parts_mut(next, new);
+                let grown = Heap.realloc(short.as_mut_ptr(), resized, size);
+                assert_eq!(grown, next);
+                assert_eq!(grown.read(), 71);
+                grown.add(size - 1).write(23);
+                Heap.dealloc(grown, l);
+            } else {
+                Heap.dealloc(next, resized);
+            }
         }
     }
     Heap.collect();

@@ -99,12 +99,13 @@ impl Slot {
     }
 
     // SAFETY: a directory visitor exclusively owns the unleased state.
-    // Prefer returned blocks to new capacity when adopting a slice.
-    pub unsafe fn adopt(&self, class: Class) -> bool {
+    pub unsafe fn matches(&self, class: Class) -> bool {
+        unsafe { (*self.state.get()).class == class.index }
+    }
+
+    // SAFETY: same as matches. Prefer returned blocks to new capacity.
+    pub unsafe fn adopt(&self) -> bool {
         let state = self.state.get();
-        if unsafe { (*state).class } != class.index {
-            return false;
-        }
         if unsafe { (*state).ready == 0 && (*state).outstanding != 0 } {
             unsafe { self.drain() };
         }

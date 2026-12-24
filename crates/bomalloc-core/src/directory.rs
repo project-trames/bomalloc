@@ -203,6 +203,44 @@ impl Directory {
         self.0[index % SHARDS].push(new);
     }
 
+    // SAFETY: block pins a live run of old pages in this directory.
+    // Both layouts use the page route and have the same alignment.
+    pub unsafe fn try_grow<S: SegmentSource>(
+        &self,
+        block: NonNull<u8>,
+        old: usize,
+        new: usize,
+        preferred: Option<u32>,
+        source: &S,
+    ) -> bool {
+        debug_assert!(old < new);
+        let start = block.as_ptr().addr() % SEGMENT_SIZE / PAGE_SIZE;
+        if start + new > PAGES {
+            return false;
+        }
+        // SAFETY: the original run pins the segment and its immutable home.
+        let (base, home) = unsafe { crate::segment::page_home(block.as_ptr()) };
+        let Some(guard) = self.0[home].enter() else {
+            return false;
+        };
+        // SAFETY: the home guard serializes visitors. Skip any OS advice
+        // in flight, just as a normal directory walk would.
+        let Some(mut visit) = (unsafe { Visit::existing(base) }) else {
+            return false;
+        };
+        if !visit.matches_locality(preferred) || !visit.try_extend(start + old, new - old) {
+            return false;
+        }
+        // Occupying more pages cannot invalidate a cached failed search.
+        if S::ADVISE {
+            let mut pending = AdviceList::new();
+            visit.schedule(&mut pending, Advice::Reuse);
+            drop(guard);
+            pending.run(source, Advice::Reuse);
+        }
+        true
+    }
+
     pub fn returned(&self, index: usize) {
         protocol::invalidate_pages(&self.0[index].miss);
     }
