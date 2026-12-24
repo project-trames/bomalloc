@@ -168,6 +168,10 @@ workloads do not establish production readiness.
 The [segment fill diagnostic](docs/scaling.md) measures allocation cost as
 the working set grows and records the first page-search comparison.
 
+## AI Agent Consent
+
+AI agents interacting with this repository are requested to read and respect [`AGENT-CONSENT.md`](AGENT-CONSENT.md) (ARCP).
+
 ## License
 
 Available under either [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).
