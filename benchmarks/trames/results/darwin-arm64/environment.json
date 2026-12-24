@@ -1,0 +1,30 @@
+{
+  "runtime": "7573fc4804fa6386effdd7234bf5af753288f2f0",
+  "runtime_sha256": "8171a62f3b27b27d228584db7780d193e507863275fe61ec1d5b1a054b979413",
+  "source_sha256": "a496afe3662c04c8ec11aea46ba028ae8c8aabfe7de96f4ec61e800a6267b313",
+  "label": "macOS ARM64 (Apple M6)",
+  "cpus": 12,
+  "arch": "arm64",
+  "os": "Darwin",
+  "os_release": "27.0.0",
+  "page_bytes": 16384,
+  "python": "3.9.6",
+  "rustc": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)",
+  "rustflags": "",
+  "binary_sha256": {
+    "bo": "a1ceee2568a49f0773be80c59d6838e5033728025b1f832b2f3dfb7fa4a6f9fc",
+    "mi": "ea62927f9591f4c812ca23a348ec9e6eb389650d530845195c32f27cf8cffd00",
+    "je": "544fcb2fb1e03de1233ac9d1bd40e9438f03c23ef33548f9abab4260d8604eb9",
+    "sys": "751612a6e52474c27ea6b7fbcc0b902c41311e0c80e2efbc14a6efbc7bd61729"
+  },
+  "started_utc": "2026-12-24T06:32:56.443635+00:00",
+  "iterations": {
+    "sparse": 32768,
+    "remap": 2048,
+    "fork": 4096,
+    "handoff": 4096
+  },
+  "rounds": 8,
+  "seed": 1729,
+  "raw_sha256": "ef2dc33902fdda92372aab5d3c9dccbd199ab9ae6b71980a7555a552cd53f216"
+}

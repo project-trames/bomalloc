@@ -1,0 +1,20 @@
+[package]
+name = "trames-allocator-trial"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101"
+publish = false
+
+[workspace]
+exclude = ["runtime"]
+
+[dependencies]
+bomalloc = { path = "../../crates/bomalloc" }
+mimalloc = "=3.7.3"
+tikv-jemallocator = "=0.8.0"
+trames-memory = { path = "runtime/crates/trames-memory" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"

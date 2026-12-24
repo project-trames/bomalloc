@@ -1,3 +1,5 @@
 /target/
 /benchmarks/target/
 __pycache__/
+/benchmarks/trames/target/
+/benchmarks/trames/runtime/

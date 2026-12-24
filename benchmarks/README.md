@@ -9,6 +9,10 @@ See the [three-platform comparison](results/README.md) for 5,280 samples,
 including the [full ratio tables](results/tables.md) and [offline viewer](results/index.html).
 Open the HTML file from your local checkout.
 
+The optional [Trames memory trial](trames/README.md) runs seven more
+configurations with a pinned local runtime checkout. It has its own
+lockfile, results and source digest.
+
 ## Reproduce
 
 Use an otherwise idle macOS or glibc Linux machine, Rust 1.88 or later,

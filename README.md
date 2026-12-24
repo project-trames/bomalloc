@@ -63,6 +63,10 @@ Recursive trees were slower than mimalloc on all three. The two Linux
 runs also showed higher p99.9 latency than mimalloc. See the
 [reproduction guide](benchmarks/README.md) for measurement boundaries.
 
+The separate [Trames hosted trial](benchmarks/trames/README.md) installs each
+allocator under the same pinned `trames-memory` code. It covers sparse
+address spaces, anonymous remapping, fork and cross-thread child teardown.
+
 ## Try the core
 
 ```sh

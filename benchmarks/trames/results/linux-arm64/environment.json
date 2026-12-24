@@ -1,0 +1,30 @@
+{
+  "runtime": "7573fc4804fa6386effdd7234bf5af753288f2f0",
+  "runtime_sha256": "8171a62f3b27b27d228584db7780d193e507863275fe61ec1d5b1a054b979413",
+  "source_sha256": "a496afe3662c04c8ec11aea46ba028ae8c8aabfe7de96f4ec61e800a6267b313",
+  "label": "Linux ARM64 (Lima, 6 vCPU)",
+  "cpus": 6,
+  "arch": "aarch64",
+  "os": "Linux",
+  "os_release": "7.0.0-44-generic",
+  "page_bytes": 4096,
+  "python": "3.12.3",
+  "rustc": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)",
+  "rustflags": "",
+  "binary_sha256": {
+    "bo": "625805953f9bd154c32917c6c0bc58a5f0d7a0b03f542a155e79491dd8706d12",
+    "mi": "d1afea5176ae761820bc0ff57c348c1a07ceaf7bf66e5dd622e1308851f4e236",
+    "je": "a73c46a38266480b1ce38f8682e93d0cc01be83172a2c0da1b558dd6265371bf",
+    "sys": "6e9e9cd0a46d3d58fe5c1c8e7e39352132ff18b0d5db0da8ba1704b50eaadb22"
+  },
+  "started_utc": "2026-12-24T06:33:21.970593+00:00",
+  "iterations": {
+    "sparse": 32768,
+    "remap": 2048,
+    "fork": 4096,
+    "handoff": 4096
+  },
+  "rounds": 8,
+  "seed": 1729,
+  "raw_sha256": "297b7a4799f121061abc50b6c6fe3826d989c79bfa4101eddebf7f512dd70490"
+}
