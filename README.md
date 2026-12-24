@@ -17,8 +17,14 @@ Use `GLOBAL.flush()` before a long park and `GLOBAL.collect()` under memory
 pressure. The explicit `Arena::new(OsSource, limit)` interface supports
 independent limits. Allocation during TLS teardown uses the same arena.
 
-The hosted allocator can coalesce up to 16 remote returns or 16 KiB
-per thread. The explicit core opts in with `Arena::local_batched()`.
+The hosted allocator uses `Arena::local_buffered()`. This adds bounded
+free lists for size classes and ordinary page runs up to 64 KiB. Per
+thread the lists hold up to 1600 KiB of object capacity. A few objects
+can pin more backing, so flush before parking. `Arena::local_batched()`
+only coalesces remote returns, up to 16 blocks or 16 KiB. Plain
+`Arena::local()` keeps the smaller lease array and publishes remote
+returns immediately.
+
 Collection advises whole idle slices inside pinned segments. It cannot take
 another active thread's leases. After sustained pooled frees without a
 refill, the hosted allocator can also collect during deallocation. Disable

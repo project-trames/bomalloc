@@ -31,8 +31,8 @@ on flush or drop. An unleased nonempty slice retains its class. A visitor
 may adopt it after observing the release of its lease bit with acquire
 ordering. A matching lease, not a thread ID, identifies a local return.
 
-The normal local publishes a remote free immediately. The hosted heap
-uses `Arena::local_batched()`, which keeps one private chain of at most
+The normal local publishes a remote free immediately. Both
+`Arena::local_batched()` and the hosted heap keep one private chain of at most
 16 blocks and 16 KiB. A different target, a full batch, a refill, a flush
 or local destruction publishes the chain. A parked caller must flush to
 make a partial batch available to other contexts.
@@ -56,6 +56,32 @@ no access after successful publication. Reclassification requires an unleased
 slice with zero outstanding objects. Before parking, flush the local so a
 different visitor can finish draining later arrivals. A suspended local
 without a flush retains its leases.
+
+## Buffered reuse
+
+`Arena::local_buffered()` adds 48 small and 15 page-run lists. Each list
+opens only on its first allocation, so a pure consumer never holds a
+size-class cache of other workers' objects. An open list receives local
+or foreign returns before the lease path. An object in this list still
+counts as outstanding in its original slice or page map. Reissuing it
+transfers the same exclusive ownership without accessing that metadata.
+A full list sends further returns through the usual lease and batch paths.
+
+For small classes the stride is identical across requested layouts and
+guarantees the required alignment. For page runs the count must match
+and requested alignment must be at most 4096. A one-page request with
+larger alignment bypasses the lists even if its size is a single byte.
+The private link occupies the first word of an idle allocation. Each
+small list accepts 16 blocks. A list for n pages accepts floor(16/n)
+runs for n between 2 and 16. This is 784 KiB of small blocks plus
+816 KiB of page runs per context at most. This limits object capacity,
+not the number of underlying mappings that can be pinned.
+
+Flushing, dropping, automatic collection and the retry on allocation
+failure publish private lists through the original inbox or page map.
+Read the link before publishing each block. After flush all lists
+start closed again. Other threads cannot reclaim unpublished blocks.
+Ordinary and batched locals compile without these lists.
 
 ## Page runs and direct requests
 
@@ -144,5 +170,5 @@ For local verification with a nightly toolchain and Miri installed:
 
 ```sh
 cargo test --locked --release --test loom
-MIRIFLAGS=-Zmiri-strict-provenance cargo miri test --locked --test concurrent --test behavior --test reuse --test batch --test advice --test cache
+MIRIFLAGS=-Zmiri-strict-provenance cargo miri test --locked --test concurrent --test behavior --test reuse --test batch --test advice --test cache --test buffer
 ```

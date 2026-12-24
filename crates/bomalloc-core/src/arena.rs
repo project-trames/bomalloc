@@ -101,10 +101,19 @@ impl<S: SegmentSource> Arena<S> {
         self.new_local(true)
     }
 
-    const fn new_local(&self, batch: bool) -> Local<'_, S> {
+    /// Opt into short private free lists and batched remote returns.
+    /// Only classes previously requested by this context accept returns.
+    /// Cached blocks count as outstanding until flush, drop or collection
+    /// by this local. Other contexts cannot reclaim them independently.
+    pub const fn local_buffered(&self) -> BufferedLocal<'_, S> {
+        self.new_local(true)
+    }
+
+    const fn new_local<const N: usize>(&self, batch: bool) -> Local<'_, S, N> {
         Local {
             arena: self,
             hot: [const { None }; CLASSES],
+            bins: [const { segment::Bin::new() }; N],
             hint: 0,
             pending: segment::Pending::new(batch),
             returns: 0,
@@ -217,10 +226,23 @@ impl<S: SegmentSource> Drop for Arena<S> {
     }
 }
 
+const BIN_DEPTH: usize = 16;
+const MAX_PAGES: usize = 16;
+// Page bins cover lengths 2..=16. A one-page request with alignment at
+// most PAGE_SIZE always uses a small class. Higher alignments bypass bins.
+const BINS: usize = CLASSES + MAX_PAGES - 1;
+const _: () = assert!(MAX_PAGES <= BIN_DEPTH && BIN_DEPTH <= u8::MAX as usize);
+
+/// Context with a fixed set of private return bins. Construct one with
+/// [`Arena::local_buffered`]. Plain locals omit this storage entirely.
+pub type BufferedLocal<'a, S> = Local<'a, S, BINS>;
+
 /// One execution context's small-object leases. Exclusive access replaces
 /// owner IDs and TLS. Flush before a long park; drop also gives up all leases.
-/// Live allocations may outlive the local, but never the arena.
-pub struct Local<'a, S: SegmentSource> {
+/// Live allocations may outlive the local, but never the arena. The bin
+/// count is selected by the arena constructor, not a runtime sizing knob.
+pub struct Local<'a, S: SegmentSource, const N: usize = 0> {
+    bins: [segment::Bin; N],
     arena: &'a Arena<S>,
     hot: [Option<Lease>; CLASSES],
     hint: usize,
@@ -229,7 +251,7 @@ pub struct Local<'a, S: SegmentSource> {
     threshold: usize,
 }
 
-impl<S: SegmentSource> Local<'_, S> {
+impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
     /// Enable collection after a sustained burst of pooled returns
     /// without local refills. This may call the underlying source during
     /// a deallocation. The default is explicit or pressure-only collection.
@@ -245,9 +267,18 @@ impl<S: SegmentSource> Local<'_, S> {
         self.threshold = if enabled { MIN_SWEEP } else { 0 };
     }
 
-    /// Relinquish all leases without waiting for live objects or producers.
-    pub fn flush(&mut self) {
+    fn publish_returns(&mut self) {
+        for bin in &mut self.bins {
+            bin.flush();
+        }
         self.pending.flush();
+    }
+
+    /// Publish all private returns and relinquish every lease without
+    /// waiting for live objects or other producers.
+    pub fn flush(&mut self) {
+        self.returns = 0;
+        self.publish_returns();
         for lease in &mut self.hot {
             *lease = None;
         }
@@ -260,12 +291,40 @@ impl<S: SegmentSource> Local<'_, S> {
         if layout.size() == 0 {
             return None;
         }
-        let route = route(layout);
-        if let Route::Small(class) = route {
-            if let Some(lease) = &mut self.hot[class.index] {
-                if let Some(block) = NonNull::new(lease.take(class)) {
-                    return Some(block);
+        match route(layout) {
+            Route::Small(class) => {
+                if N != 0 {
+                    if let Some(ptr) = self.bins[class.index].take(0, BIN_DEPTH as u8) {
+                        return Some(ptr);
+                    }
+                    return self.refill_small(class, layout);
                 }
+                self.take_small(class, layout)
+            }
+            Route::Pages { count, align: 1 } if N != 0 && count <= MAX_PAGES => {
+                if let Some(ptr) =
+                    self.bins[CLASSES + count - 2].take(count as u8, (BIN_DEPTH / count) as u8)
+                {
+                    return Some(ptr);
+                }
+                self.miss(layout)
+            }
+            _ => self.miss(layout),
+        }
+    }
+
+    // Keep the lease path inline for a plain local and out of the
+    // buffered fast path. The same split is used for a full return bin.
+    #[inline(never)]
+    fn refill_small(&mut self, class: Class, layout: Layout) -> Option<NonNull<u8>> {
+        self.take_small(class, layout)
+    }
+
+    #[inline(always)]
+    fn take_small(&mut self, class: Class, layout: Layout) -> Option<NonNull<u8>> {
+        if let Some(lease) = &mut self.hot[class.index] {
+            if let Some(block) = NonNull::new(lease.take(class)) {
+                return Some(block);
             }
         }
         self.miss(layout)
@@ -385,7 +444,7 @@ impl<S: SegmentSource> Local<'_, S> {
     fn sweep(&mut self) {
         self.returns = 0;
         if self.arena.reserved() >= MIN_SWEEP {
-            self.pending.flush();
+            self.publish_returns();
             self.arena.collect();
         }
         self.threshold = MIN_SWEEP.max(self.arena.reserved() / 4);
@@ -399,20 +458,46 @@ impl<S: SegmentSource> Local<'_, S> {
     /// not be the same, but the arena must match.
     #[inline(always)]
     pub unsafe fn deallocate(&mut self, ptr: NonNull<u8>, layout: Layout) {
-        if let Route::Small(class) = route(layout) {
-            if let Some(lease) = &mut self.hot[class.index] {
-                // SAFETY: caller supplies a unique small object from this arena.
-                if unsafe { lease.try_put(ptr.as_ptr()) } {
+        match route(layout) {
+            Route::Small(class) => {
+                if N != 0 {
+                    // SAFETY: the original layout determines the same stride
+                    // at every use of this bin, including stricter alignments.
+                    if unsafe { self.bins[class.index].put(ptr.as_ptr()) } {
+                        return;
+                    }
+                    return unsafe { self.return_small_full(ptr, class) };
+                }
+                unsafe { self.return_small(ptr, class) };
+            }
+            Route::Pages { count, align: 1 } if N != 0 && count <= MAX_PAGES => {
+                // SAFETY: only page-aligned runs with this exact page
+                // count and no larger alignment can enter this bin.
+                if unsafe { self.bins[CLASSES + count - 2].put(ptr.as_ptr()) } {
                     return;
                 }
+                unsafe { self.return_non_small(ptr, layout) };
             }
-            // SAFETY: the caller transferred this block and no local
-            // lease accepted it. It pins its original slice until drained.
-            unsafe { self.pending.push(ptr.as_ptr(), class) };
-            self.returned(class.stride);
-        } else {
-            // SAFETY: the complete allocation and exact layout match.
-            unsafe { self.return_non_small(ptr, layout) };
+            _ => unsafe { self.return_non_small(ptr, layout) },
         }
+    }
+
+    #[inline(never)]
+    unsafe fn return_small_full(&mut self, ptr: NonNull<u8>, class: Class) {
+        unsafe { self.return_small(ptr, class) }
+    }
+
+    #[inline(always)]
+    unsafe fn return_small(&mut self, ptr: NonNull<u8>, class: Class) {
+        if let Some(lease) = &mut self.hot[class.index] {
+            // SAFETY: caller supplies a unique small object from this arena.
+            if unsafe { lease.try_put(ptr.as_ptr()) } {
+                return;
+            }
+        }
+        // SAFETY: the caller transferred this block and no local
+        // lease accepted it. It pins its original slice until drained.
+        unsafe { self.pending.push(ptr.as_ptr(), class) };
+        self.returned(class.stride);
     }
 }

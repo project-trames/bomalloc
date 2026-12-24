@@ -13,7 +13,7 @@
 //! [`Arena`] with [`OsSource`] and keep a [`Local`] per worker instead.
 
 mod os;
-pub use bomalloc_core::{Advice, Arena, CachedSource, Local, SegmentSource};
+pub use bomalloc_core::{Advice, Arena, BufferedLocal, CachedSource, Local, SegmentSource};
 
 pub use os::OsSource;
 use std::alloc::{GlobalAlloc, Layout};
@@ -25,7 +25,7 @@ static SOURCE: CachedSource<OsSource, 2> = CachedSource::new(OsSource);
 static HEAP: Arena<SharedSource> = Arena::new(&SOURCE, usize::MAX);
 
 thread_local! {
-    static CACHE: RefCell<Local<'static, SharedSource>> = const { RefCell::new(HEAP.local_batched().with_automatic_collection()) };
+    static CACHE: RefCell<BufferedLocal<'static, SharedSource>> = const { RefCell::new(HEAP.local_buffered().with_automatic_collection()) };
 }
 
 /// A handle to the shared hosted allocator. Suitable for `#[global_allocator]`.
@@ -34,12 +34,12 @@ pub struct BoGlobalAllocator;
 
 #[cold]
 #[inline(never)]
-fn temporary<R>(f: impl Fn(&mut Local<'_, SharedSource>) -> R) -> R {
-    f(&mut HEAP.local())
+fn temporary<R>(f: impl Fn(&mut BufferedLocal<'_, SharedSource>) -> R) -> R {
+    f(&mut HEAP.local_buffered())
 }
 
 #[inline(always)]
-fn with_local<R>(f: impl Fn(&mut Local<'_, SharedSource>) -> R) -> R {
+fn with_local<R>(f: impl Fn(&mut BufferedLocal<'_, SharedSource>) -> R) -> R {
     // During TLS destruction and reentrancy, use a temporary lease on the
     // same arena. No recursion guard needs a different pointer domain.
     CACHE

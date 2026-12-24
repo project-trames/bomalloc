@@ -21,7 +21,7 @@ mod protocol;
 mod segment;
 mod slot;
 
-pub use arena::{Advice, Arena, Local, SegmentSource};
+pub use arena::{Advice, Arena, BufferedLocal, Local, SegmentSource};
 pub use cache::CachedSource;
 
 /// Size and alignment of the backing allocation for pooled requests.

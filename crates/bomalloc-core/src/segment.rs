@@ -144,6 +144,73 @@ impl Drop for Pending {
     }
 }
 
+// A bin lends out storage without changing its original slice accounting.
+// The segment stays pinned, even when every block came from a different
+// owner. Start closed so pure consumers publish instead of retaining.
+pub(crate) struct Bin {
+    first: *mut u8,
+    room: u8,
+    pages: u8,
+}
+
+impl Bin {
+    pub const fn new() -> Self {
+        Self {
+            first: core::ptr::null_mut(),
+            room: 0,
+            pages: 0,
+        }
+    }
+
+    #[inline(always)]
+    pub fn take(&mut self, pages: u8, limit: u8) -> Option<NonNull<u8>> {
+        if let Some(ptr) = NonNull::new(self.first) {
+            debug_assert_eq!(pages, self.pages);
+            // SAFETY: put initialized the link. We own every cached block.
+            self.first = unsafe { ptr.cast::<*mut u8>().read() };
+            self.room += 1;
+            Some(ptr)
+        } else {
+            self.room = limit;
+            self.pages = pages;
+            None
+        }
+    }
+
+    // SAFETY: p is live, uniquely owned, pointer-aligned and belongs
+    // to this bin's small class or exact page count. Success consumes p.
+    #[inline(always)]
+    pub unsafe fn put(&mut self, p: *mut u8) -> bool {
+        if self.room == 0 {
+            return false;
+        }
+        unsafe { p.cast::<*mut u8>().write(self.first) };
+        self.room -= 1;
+        self.first = p;
+        true
+    }
+
+    pub fn flush(&mut self) {
+        while let Some(ptr) = NonNull::new(self.first) {
+            // SAFETY: read the private link before publication. Only the
+            // matching small class or page length can have entered here.
+            self.first = unsafe { ptr.cast::<*mut u8>().read() };
+            if self.pages == 0 {
+                unsafe { return_small(ptr.as_ptr()) };
+            } else {
+                unsafe { return_pages(ptr.as_ptr(), self.pages as usize) };
+            }
+        }
+        self.room = 0;
+    }
+}
+
+impl Drop for Bin {
+    fn drop(&mut self) {
+        self.flush();
+    }
+}
+
 // SAFETY: block and count describe exactly one live page run.
 pub(crate) unsafe fn return_pages(block: *mut u8, count: usize) {
     let page = block.addr() % SEGMENT_SIZE / PAGE_SIZE;
