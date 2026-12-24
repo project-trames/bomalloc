@@ -31,12 +31,27 @@ fn hot(a: impl Alloc, n: usize, size: usize) {
     }
 }
 
-fn mixed(a: impl Alloc, n: usize, seed: usize, name: &str) -> Sample {
-    let sample = name == "latency";
+#[inline(always)]
+pub fn mixed_request(state: &mut usize, name: &str) -> (usize, usize) {
     const SIZES: [usize; 32] = [
         8, 16, 24, 32, 32, 32, 40, 48, 56, 64, 64, 64, 80, 96, 112, 128, 144, 160, 192, 256, 320,
         512, 768, 1024, 1536, 2048, 4096, 4097, 8192, 16384, 32768, 65536,
     ];
+    let index = next(state) % 1024;
+    let value = next(state);
+    let size = match name {
+        "small-random" => 1 + value % 4096,
+        "boundaries" => {
+            let power = 4 + (value >> 7) % 12;
+            (1usize << power) - 1 + value % 3
+        }
+        _ => SIZES[value % SIZES.len()],
+    };
+    (index, size)
+}
+
+fn mixed(a: impl Alloc, n: usize, seed: usize, name: &str) -> Sample {
+    let sample = name == "latency";
     let mut slots: [Option<Block>; 1024] = std::array::from_fn(|_| None);
     let mut state = seed | 1;
     let mut latency = if sample {
@@ -45,16 +60,7 @@ fn mixed(a: impl Alloc, n: usize, seed: usize, name: &str) -> Sample {
         Vec::new()
     };
     for i in 0..n {
-        let index = next(&mut state) % slots.len();
-        let value = next(&mut state);
-        let size = match name {
-            "small-random" => 1 + value % 4096,
-            "boundaries" => {
-                let power = 4 + (value >> 7) % 12;
-                (1usize << power) - 1 + value % 3
-            }
-            _ => SIZES[value % SIZES.len()],
-        };
+        let (index, size) = mixed_request(&mut state, name);
         let timed = sample && i.is_multiple_of(32);
         let start = timed.then(Instant::now);
         if let Some(old) = slots[index].take() {

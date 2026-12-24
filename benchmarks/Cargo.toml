@@ -59,3 +59,8 @@ required-features = ["extended"]
 name = "app-rp"
 path = "src/bin/app-rp.rs"
 required-features = ["extended"]
+
+[[bin]]
+name = "refill"
+path = "src/bin/refill.rs"
+required-features = ["counts"]

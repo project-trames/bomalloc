@@ -259,3 +259,65 @@ fn dense_returns_are_reused_up_to_the_byte_limit() {
         assert_eq!(arena.collect(), SEGMENT_SIZE);
     }
 }
+
+#[test]
+fn reused_page_runs_can_grow_and_release_under_pressure() {
+    let backing = Backing::default();
+    let arena = Arena::new(&backing, SEGMENT_SIZE);
+    let mut local = arena.local_buffered().with_page_reserve();
+    let layout = Layout::from_size_align(65536, 16).unwrap();
+    for _ in 0..2 {
+        let batch: Vec<_> = (0..8).map(|_| local.try_alloc(layout).unwrap()).collect();
+        for &p in &batch {
+            unsafe { local.deallocate(p, layout) };
+        }
+        let warmed: Vec<_> = (0..8).map(|_| local.try_alloc(layout).unwrap()).collect();
+        assert!(warmed[..4].iter().eq(batch[..4].iter().rev()));
+        for &p in &warmed {
+            unsafe { local.deallocate(p, layout) };
+        }
+        let reused: Vec<_> = (0..8).map(|_| local.try_alloc(layout).unwrap()).collect();
+        assert!(reused.iter().eq(warmed.iter().rev()));
+        for p in reused {
+            unsafe { local.deallocate(p, layout) };
+        }
+        assert_eq!(arena.collect(), 0);
+        let direct = Layout::from_size_align(SEGMENT_SIZE, SEGMENT_SIZE).unwrap();
+        let p = local.try_alloc(direct).unwrap();
+        unsafe { local.deallocate(p, direct) };
+        assert_eq!(arena.reserved(), 0);
+    }
+}
+
+#[cfg(feature = "bench-internals")]
+#[test]
+fn page_reserve_requires_reuse_and_shares_one_budget_across_lengths() {
+    let backing = Backing::default();
+    let arena = Arena::new(&backing, 8 * SEGMENT_SIZE);
+    let mut local = arena.local_buffered().with_page_reserve();
+    for _ in 0..2 {
+        let mut previous = 0;
+        for (size, limit) in [(65536, 24), (32768, 32), (16384, 16)] {
+            // Re-enabling must not forgive earlier charges. The first
+            // two lists use 1280 and 768 KiB beyond their base limits.
+            local = local.with_page_reserve();
+            let layout = Layout::from_size_align(size, 16).unwrap();
+            for depth in [256 * 1024 / size, limit] {
+                let batch: Vec<_> = (0..=limit)
+                    .map(|_| local.try_alloc(layout).unwrap())
+                    .collect();
+                for p in batch {
+                    unsafe { local.deallocate(p, layout) };
+                }
+                let expected = previous + depth * size;
+                assert_eq!(local.inspect_bins(|_| {}), (expected, expected));
+            }
+            previous += limit * size;
+        }
+        local.set_locality(Some(1));
+        assert_eq!(local.inspect_bins(|_| {}), (0, 0));
+        local.set_locality(None);
+        arena.collect();
+        assert_eq!(arena.reserved(), 0);
+    }
+}

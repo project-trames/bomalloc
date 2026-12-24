@@ -163,10 +163,21 @@ incoming block must share the segment of the current head, including
 when a previously full list refills. By induction entry 64 and all
 subsequent entries occupy one segment. The extension cannot pin another
 segment. Classes that fit 64 blocks in one slice can grow to 512 KiB,
-other lists stop at 64 items or 256 KiB, whichever comes first. A flush
-resets the budget and closes the lists.
-This caps buffered object capacity at 1600 KiB per context. A few
-blocks can still pin many mappings.
+other lists initially stop at 64 items or 256 KiB, whichever comes first.
+This caps the base cache at 1600 KiB per context.
+
+The hosted allocator opts into `BufferedLocal::with_page_reserve()`.
+After a page list has grown to at least two entries, a subsequent miss
+on that empty list records its run length in a local bit mask. This
+requires reuse. Merely returning a batch, even a large one, cannot earn
+the extra capacity. On overflow each eligible list can charge additional
+slots against a shared 2 MiB reserve when its ordinary budget or byte
+limit runs out. The list still stops at 64 runs or 1536 KiB total.
+For example, a 64 KiB list can grow from four runs to 24. Slots grow
+one at a time, without allocating backing in advance. The checks run
+on misses and overflow. A flush closes the lists and clears the charges
+and reuse history. The resulting 3648 KiB limit counts object capacity.
+Even a few blocks can pin many mappings.
 
 The signed room count equals the smaller of capacity and 64, minus
 the number of cached blocks. A positive value permits an ordinary

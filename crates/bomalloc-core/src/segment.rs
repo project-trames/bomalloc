@@ -193,6 +193,43 @@ const SMALL_LIMIT: usize = 512 * 1024;
 const OTHER_LIMIT: usize = 256 * 1024;
 const _: () = assert!(SMALL_LIMIT / crate::class::MIN - BASE_DEPTH <= i16::MAX as usize);
 
+// An optional second budget for page lists that have demonstrated reuse.
+// Each bit is a run length (2..=32 pages). Only a miss after growing
+// beyond the first slot proves we actually consumed returned blocks.
+pub(crate) struct PageReserve {
+    drained: u32,
+    used: u32,
+}
+
+impl PageReserve {
+    pub const fn new() -> Self {
+        Self {
+            drained: 0,
+            used: 0,
+        }
+    }
+
+    const TOTAL: usize = 2 * 1024 * 1024;
+    const PER_BIN: usize = 1536 * 1024;
+
+    fn bit(bytes: usize) -> u32 {
+        debug_assert!(bytes % PAGE_SIZE == 0 && (2..=32).contains(&(bytes / PAGE_SIZE)));
+        1 << (bytes / PAGE_SIZE - 1)
+    }
+
+    fn charge(&mut self, bytes: usize, next: usize) -> bool {
+        if bytes <= crate::class::MAX_SMALL
+            || next * bytes > Self::PER_BIN
+            || self.used as usize + bytes > Self::TOTAL
+            || self.drained & Self::bit(bytes) == 0
+        {
+            return false;
+        }
+        self.used += bytes as u32;
+        true
+    }
+}
+
 // A bin lends out storage without changing its original slice accounting.
 // The segment stays pinned, even when every block came from a different
 // owner. Start closed so pure consumers publish instead of retaining.
@@ -286,11 +323,25 @@ impl Bin {
         true
     }
 
+    // A second slot is paid for only on return to a full bin. Seeing
+    // that bin empty again requires actual reuse since the last flush.
+    pub fn note_empty(&self, reserve: &mut PageReserve) {
+        if self.capacity > 1 && self.bytes as usize > crate::class::MAX_SMALL {
+            debug_assert!(self.first.is_null());
+            reserve.drained |= PageReserve::bit(self.bytes as usize);
+        }
+    }
+
     // SAFETY: same requirements as put. Call only after put rejected
     // this block. Closed bins stay closed for consumers and tagged locals.
     // Grow by one slot at high water, without charging on ordinary hits.
     #[inline]
-    pub unsafe fn grow(&mut self, p: *mut u8, budget: &mut usize) -> bool {
+    pub unsafe fn grow(
+        &mut self,
+        p: *mut u8,
+        budget: &mut usize,
+        reserve: &mut Option<PageReserve>,
+    ) -> bool {
         debug_assert!(self.room <= 0);
         let capacity = self.capacity as usize;
         if capacity == 0 {
@@ -305,10 +356,14 @@ impl Bin {
         // changes. An ordinary bin reaches this point only when full.
         if !extending || BASE_DEPTH + self.room.unsigned_abs() as usize == capacity {
             let limit = if extending { SMALL_LIMIT } else { OTHER_LIMIT };
-            if *budget < bytes || (capacity + 1) * bytes > limit {
+            if *budget >= bytes && (capacity + 1) * bytes <= limit {
+                *budget -= bytes;
+            } else if !reserve
+                .as_mut()
+                .is_some_and(|r| r.charge(bytes, capacity + 1))
+            {
                 return false;
             }
-            *budget -= bytes;
             self.capacity += 1;
         }
         if extending {

@@ -75,9 +75,29 @@ static void transfer_batch(void) {
     assert(!pthread_join(worker, NULL));
 }
 
+// Populate a page list beyond its base limit and exit without flushing.
+// Include the C prefix in a 64 KiB run.
+static void *warm_and_exit(void *unused) {
+    (void)unused;
+    void *blocks[16];
+    for (int pass = 0; pass < 2; ++pass) {
+        for (int i = 0; i < 16; ++i) {
+            blocks[i] = bo_malloc(65536 - 16);
+            assert(blocks[i]);
+        }
+        for (int i = 0; i < 16; ++i) bo_free(blocks[i]);
+    }
+    return NULL;
+}
+
 int main(void) {
     assert(bo_allocator_abi_version() == BO_ALLOCATOR_ABI_VERSION);
     assert(bo_allocator_initialize() == BO_OK);
+    pthread_t warm;
+    assert(!pthread_create(&warm, NULL, warm_and_exit, NULL));
+    assert(!pthread_join(warm, NULL));
+    bo_collect();
+    assert(!bo_reserved_bytes());
     bo_thread_set_locality(23);
     bo_free(NULL);
     assert(!bo_malloc_usable_size(NULL));

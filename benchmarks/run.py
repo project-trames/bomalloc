@@ -48,13 +48,13 @@ KEYS = ["case", "threads", "round", "order", "allocator", "operations",
         "requested", "kept", *POINTS, *["fp_" + k for k in POINTS]]
 
 
-def digest():
+def digest(root=ROOT):
     h = hashlib.sha256()
-    files = [ROOT.parent / "Cargo.toml", ROOT / "Cargo.lock", ROOT / "build.rs", ROOT / "src/sn.cc"]
-    for base in [ROOT.parent / "crates" / c for c in ("bomalloc-core", "bomalloc", "bomalloc-ffi")] + [ROOT]:
+    files = [root.parent / "Cargo.toml", root / "Cargo.lock", root / "build.rs", root / "src/sn.cc"]
+    for base in [root.parent / "crates" / c for c in ("bomalloc-core", "bomalloc", "bomalloc-ffi")] + [root]:
         files += [base / "Cargo.toml", *sorted((base / "src").rglob("*.rs"))]
     for path in files:
-        h.update(path.relative_to(ROOT.parent).as_posix().encode() + b"\0")
+        h.update(path.relative_to(root.parent).as_posix().encode() + b"\0")
         h.update(path.read_bytes() + b"\0")
     return h.hexdigest()
 
@@ -182,6 +182,11 @@ def measurements(out, meta):
         raise ValueError("unknown allocator list")
     if names == EXTENDED and meta.get("archives") != {k: v[1] for k, v in PEERS.items()}:
         raise ValueError("missing or unexpected extended sources")
+    return read_samples(out, meta, names)
+
+
+def read_samples(out, meta, names):
+    """Validate a scheduled comparison, including paired builds of one allocator."""
     if "raw_sha256" in meta and hashlib.sha256((out / "raw.csv").read_bytes()).hexdigest() != meta["raw_sha256"]:
         raise ValueError("raw data hash mismatch")
     groups = {}

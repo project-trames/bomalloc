@@ -150,6 +150,7 @@ impl<S: SegmentSource> Arena<S> {
             returns: 0,
             threshold: 0,
             budget: EXTRA,
+            page_reserve: None,
         }
     }
 
@@ -369,6 +370,7 @@ pub struct Local<'a, S: SegmentSource, const N: usize = 0> {
     returns: usize,
     threshold: usize,
     budget: usize,
+    page_reserve: Option<segment::PageReserve>,
 }
 
 // Only a failed unit-alignment search rules out every run of at least
@@ -382,6 +384,19 @@ impl<S: SegmentSource, const N: usize> Drop for Local<'_, S, N> {
         for bin in &mut self.bins {
             bin.flush(&self.arena.directory);
         }
+    }
+}
+
+impl<S: SegmentSource> BufferedLocal<'_, S> {
+    /// Allow drained page lists to grow on future bursts. At most 2 MiB
+    /// of additional object capacity is shared across all recycled page
+    /// lengths, with a 1536 KiB total limit per such list. A flush clears
+    /// both eligibility and capacity. No backing is acquired by enabling this option.
+    pub const fn with_page_reserve(mut self) -> Self {
+        if self.page_reserve.is_none() {
+            self.page_reserve = Some(segment::PageReserve::new());
+        }
+        self
     }
 }
 
@@ -429,6 +444,9 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
 
     fn publish_returns(&mut self) {
         self.budget = EXTRA;
+        if let Some(reserve) = &mut self.page_reserve {
+            *reserve = segment::PageReserve::new();
+        }
         for bin in &mut self.bins {
             bin.flush(&self.arena.directory);
         }
@@ -511,6 +529,14 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
                 || !self.hot[class.index].as_ref().is_some_and(Lease::is_last)
             {
                 self.hot[class.index] = None;
+            }
+        } else if N != 0 {
+            // The common small-object lease refill never needs to look up
+            // the bin a second time. Only page bins can earn extra capacity.
+            if let Some(reserve) = &mut self.page_reserve {
+                if let Some(index) = bin(layout) {
+                    self.bins[index].note_empty(reserve);
+                }
             }
         }
         // Let alternating short bursts reuse the same backing. Only a
@@ -612,6 +638,8 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
     #[inline(never)]
     unsafe fn return_non_small(&mut self, ptr: NonNull<u8>, layout: Layout) {
         if let Route::Pages { count, .. } = route(layout) {
+            #[cfg(feature = "bench-counters")]
+            crate::inspect::PAGE_RETURNS.fetch_add(1, Ordering::Relaxed);
             // Try the shard that just gained space on the next miss.
             // SAFETY: read its immutable index while our run still
             // pins the segment. Never retain or follow a stale pointer.
@@ -673,7 +701,8 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
     #[inline(never)]
     unsafe fn return_full(&mut self, ptr: NonNull<u8>, layout: Layout, index: usize) {
         // SAFETY: this exact bin just rejected the original block.
-        if unsafe { self.bins[index].grow(ptr.as_ptr(), &mut self.budget) } {
+        if unsafe { self.bins[index].grow(ptr.as_ptr(), &mut self.budget, &mut self.page_reserve) }
+        {
             #[cfg(feature = "bench-counters")]
             if index < CLASSES {
                 crate::inspect::LOCAL.fetch_add(1, Ordering::Relaxed);

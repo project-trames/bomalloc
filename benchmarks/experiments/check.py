@@ -80,6 +80,17 @@ if __name__ == "__main__":
     check("a03f834")
     check("current", current=args.verify_source)
     check("pending", variants=True)
+    refill = ROOT / "refill"
+    builds = set()
+    for host, machine in HOSTS.items():
+        meta = json.loads((refill / host / "environment.json").read_text())
+        if (meta["os"], meta["arch"]) != machine:
+            raise ValueError(f"wrong page reserve trial for {host}")
+        builds.add((*meta["source_sha256"], *meta["runner_sha256"]))
+        subprocess.run([sys.executable, "-B", refill / "trial.py", refill / host,
+                        *(["--verify-source"] if args.verify_source else [])], check=True)
+    if len(builds) != 1:
+        raise ValueError("different page reserve trial sources")
     prefix = ROOT / "prefix"
     versions = set()
     for host, machine in HOSTS.items():

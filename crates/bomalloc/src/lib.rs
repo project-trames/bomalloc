@@ -41,7 +41,11 @@ static HEAP: Arena<SharedSource> = Arena::new(&SOURCE, usize::MAX);
 type ThreadCache = RefCell<BufferedLocal<'static, SharedSource>>;
 
 const fn new_cache() -> ThreadCache {
-    RefCell::new(HEAP.local_buffered().with_automatic_collection())
+    RefCell::new(
+        HEAP.local_buffered()
+            .with_page_reserve()
+            .with_automatic_collection(),
+    )
 }
 
 /// A handle to the shared hosted allocator. Suitable for `#[global_allocator]`.
@@ -58,9 +62,12 @@ fn temporary<R>(f: impl Fn(&mut BufferedLocal<'_, SharedSource>) -> R) -> R {
 fn with_local<R>(f: impl Fn(&mut BufferedLocal<'_, SharedSource>) -> R) -> R {
     // During TLS destruction and reentrancy, use a temporary lease on the
     // same arena. No recursion guard needs a different pointer domain.
-    cache::with(|cell| cell.try_borrow_mut().ok().map(|mut local| f(&mut local)))
-        .flatten()
-        .unwrap_or_else(|| temporary(f))
+    try_local(&f).unwrap_or_else(|| temporary(f))
+}
+
+#[inline(always)]
+fn try_local<R>(f: impl FnOnce(&mut BufferedLocal<'_, SharedSource>) -> R) -> Option<R> {
+    cache::with(|cell| cell.try_borrow_mut().ok().map(|mut local| f(&mut local))).flatten()
 }
 
 impl BoGlobalAllocator {
@@ -118,12 +125,26 @@ unsafe fn recover(ptr: *mut u8) -> NonNull<u8> {
     }
 }
 
+// Keep captured arguments to the reentrant fallback out of the hit path.
+// Pass them by value across the cold call boundary.
+#[cold]
+#[inline(never)]
+fn fallback_alloc(layout: Layout) -> *mut u8 {
+    raw(HEAP.local_buffered().try_alloc(layout))
+}
+
+#[cold]
+#[inline(never)]
+unsafe fn fallback_free(ptr: *mut u8, layout: Layout) {
+    unsafe { HEAP.local_buffered().deallocate(recover(ptr), layout) }
+}
+
 // SAFETY: each request goes to the same static arena. The source maps OS
 // pages directly and the local cache is inline. No operation unwinds on OOM.
 unsafe impl GlobalAlloc for BoGlobalAllocator {
     #[inline(always)]
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        raw(with_local(|l| l.try_alloc(layout)))
+        try_local(|l| raw(l.try_alloc(layout))).unwrap_or_else(|| fallback_alloc(layout))
     }
 
     #[inline(always)]
@@ -134,7 +155,9 @@ unsafe impl GlobalAlloc for BoGlobalAllocator {
     #[inline(always)]
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         // SAFETY: GlobalAlloc requires the original allocation and layout.
-        with_local(|l| unsafe { l.deallocate(recover(ptr), layout) });
+        if try_local(|l| unsafe { l.deallocate(recover(ptr), layout) }).is_none() {
+            unsafe { fallback_free(ptr, layout) };
+        }
     }
 
     #[inline(always)]

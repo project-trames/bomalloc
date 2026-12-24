@@ -40,6 +40,14 @@ mod counters {
     pub(crate) static PUBLISHED: AtomicUsize = AtomicUsize::new(0);
     pub(crate) static DRAINED: AtomicUsize = AtomicUsize::new(0);
     pub(crate) static PEAK: AtomicUsize = AtomicUsize::new(0);
+    pub(crate) static PAGE_RETURNS: AtomicUsize = AtomicUsize::new(0);
+
+    /// Page runs published by a local after bypassing or overflowing a
+    /// bin. Excludes explicit bin flushes and realloc tail releases.
+    pub fn reset_page_returns() -> usize {
+        PAGE_RETURNS.swap(0, Relaxed)
+    }
+
     pub(crate) static SWEEPS: AtomicUsize = AtomicUsize::new(0);
     pub(crate) static RELEASED: AtomicUsize = AtomicUsize::new(0);
     pub(crate) static LOOKUPS: AtomicUsize = AtomicUsize::new(0);
@@ -68,4 +76,4 @@ mod counters {
 #[cfg(feature = "bench-counters")]
 pub(crate) use counters::*;
 #[cfg(feature = "bench-counters")]
-pub use counters::{reset, reset_search};
+pub use counters::{reset, reset_page_returns, reset_search};

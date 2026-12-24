@@ -1,0 +1,163 @@
+{
+  "schema": 2,
+  "os": "Darwin",
+  "arch": "arm64",
+  "os_release": "27.0.0",
+  "cpus": 12,
+  "page_bytes": 16384,
+  "rustflags": "",
+  "rustc": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)",
+  "started": "2026-12-24T10:24:08.198670+00:00",
+  "cases": [
+    [
+      "hot",
+      1
+    ],
+    [
+      "hot",
+      4
+    ],
+    [
+      "small-random",
+      1
+    ],
+    [
+      "small-random",
+      4
+    ],
+    [
+      "boundaries",
+      1
+    ],
+    [
+      "mixed",
+      1
+    ],
+    [
+      "mixed",
+      2
+    ],
+    [
+      "mixed",
+      4
+    ],
+    [
+      "mixed",
+      8
+    ],
+    [
+      "latency",
+      1
+    ],
+    [
+      "latency",
+      4
+    ],
+    [
+      "medium",
+      1
+    ],
+    [
+      "medium",
+      4
+    ],
+    [
+      "medium-random",
+      1
+    ],
+    [
+      "medium-random",
+      4
+    ],
+    [
+      "remote",
+      1
+    ],
+    [
+      "remote",
+      4
+    ],
+    [
+      "handoff",
+      2
+    ],
+    [
+      "fanout",
+      5
+    ],
+    [
+      "json",
+      1
+    ],
+    [
+      "json",
+      4
+    ],
+    [
+      "tree",
+      1
+    ],
+    [
+      "tree",
+      4
+    ],
+    [
+      "messages",
+      2
+    ],
+    [
+      "messages",
+      5
+    ],
+    [
+      "c-hot",
+      1
+    ],
+    [
+      "c-mixed",
+      1
+    ],
+    [
+      "c-resize",
+      1
+    ],
+    [
+      "sqlite",
+      1
+    ],
+    [
+      "idle-workers",
+      64
+    ],
+    [
+      "idle-mixed",
+      16
+    ]
+  ],
+  "seed": 241224,
+  "rounds": 12,
+  "scale": 4,
+  "runner_sha256": [
+    "8ef2afabaa9df54986e189333400431d80589f73cafe514d4d1521a800fb7ae4",
+    "f669cdebebf581eed853ae4a9f4d01850a7068c46f652f20c64d92c52287306a"
+  ],
+  "source_sha256": [
+    "b9435cb7d6fc8404a168802664f5c9958edb453435ac322b755fe53bf530cdfd",
+    "f629449c875ad8a346c27d90a724ff6e39276a1e244f7578e808247ed1d56aad"
+  ],
+  "binary_sha256": {
+    "before": {
+      "bomalloc-compare": "3f28e02fdc780711c24969e7e2b0726459d214d3e2121ac1c40b1fed83600a0f",
+      "c-api": "ced80cb145423dfff9bf1b72f0560c5723117664a6b2b61798ecee8ccda3bef7",
+      "app-bo": "998a0818c2f3dc2be3b3f1e7ead6e58ba330d0931b9edf4c1669d48fb40d1b45"
+    },
+    "after": {
+      "bomalloc-compare": "adab3a1864ba302e0dd85df4fe441168d4d0e38815a713df97b20f44e3b9b6c6",
+      "c-api": "23ae26625dcb3e02b33acc57fdcb1a0599a596e8d2831fbe187ef7b74787f373",
+      "app-bo": "6b20bcead3b402b5598eed899854d17bcc08c667e96235ee9352bbdf35574ad8"
+    }
+  },
+  "probe_sha256": "cda3a2b7f33eacc1a409578fe926486897b462c87e6d3b078aac93732eec80ee",
+  "raw_sha256": "9c3421cc76ce6679ea1fc7a8f9b58dcbe205e38ed66758dabcc69647646ad88c",
+  "traces_sha256": "8c148a6bb303736f77b18f7fb4e06d6af504ca953d96434d5ff1abf02a086bae"
+}

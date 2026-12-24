@@ -28,11 +28,14 @@ A change from dense to sparse writes can still increase RSS. See the
 Use `default-features = false` for the hosted Rust or C crate to omit the
 `linux-thp` feature. Explicit `Arena<OsSource>` instances use ordinary mappings.
 
-The hosted allocator uses `Arena::local_buffered()`. This adds bounded
-free lists for size classes and ordinary page runs up to 128 KiB. Runs
-above 64 KiB pay for their first slot from the same growth budget.
-Total object capacity stays within 1600 KiB per thread. A few objects
-can pin more backing, so flush before parking. `Arena::local_batched()`
+The hosted allocator uses `Arena::local_buffered().with_page_reserve()`.
+The base cache holds up to 1600 KiB of objects across size classes and
+ordinary page runs up to 128 KiB. Runs above 64 KiB pay for their first
+slot from the growth budget. Repeatedly drained page lists can share up
+to 2 MiB more per thread (3648 KiB total). Explicit buffered locals
+keep the base limit unless opted in. A few objects can pin more backing,
+so flush before parking. See the [paired measurements](benchmarks/experiments/refill/README.md).
+`Arena::local_batched()`
 coalesces remote returns targeting one 64-bit word, up to 16 blocks or
 16 KiB. The release operation leaves the payload untouched. Plain
 `Arena::local()` keeps the smaller lease array and publishes remote

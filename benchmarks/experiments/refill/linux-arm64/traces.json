@@ -1,0 +1,294 @@
+{
+  "fixed": [
+    {
+      "before": [
+        1818624,
+        0
+      ],
+      "cached": 413904,
+      "capacity": 1169776,
+      "checksum": 10403206003451194146,
+      "idle": [
+        7606272,
+        0
+      ],
+      "idle_cached": 1169776,
+      "idle_capacity": 1169776,
+      "operations": 524288,
+      "page_returns": 4122,
+      "refills": [
+        151,
+        588,
+        1123,
+        2421
+      ],
+      "requests": [
+        16540,
+        16442,
+        16274,
+        16340
+      ],
+      "reserved": 8388608,
+      "small_searches": 154,
+      "sweeps": 0,
+      "trimmed": [
+        1835008,
+        0
+      ]
+    },
+    {
+      "before": [
+        1818624,
+        0
+      ],
+      "cached": 534992,
+      "capacity": 1169776,
+      "checksum": 3457905246813094729,
+      "idle": [
+        8404992,
+        0
+      ],
+      "idle_cached": 1169776,
+      "idle_capacity": 1169776,
+      "operations": 524288,
+      "page_returns": 4389,
+      "refills": [
+        630,
+        299,
+        1139,
+        2475
+      ],
+      "requests": [
+        16424,
+        16285,
+        16436,
+        16323
+      ],
+      "reserved": 8388608,
+      "small_searches": 163,
+      "sweeps": 0,
+      "trimmed": [
+        1835008,
+        0
+      ]
+    },
+    {
+      "before": [
+        1818624,
+        0
+      ],
+      "cached": 740016,
+      "capacity": 1169776,
+      "checksum": 9330221756532099359,
+      "idle": [
+        7766016,
+        0
+      ],
+      "idle_cached": 1169776,
+      "idle_capacity": 1169776,
+      "operations": 524288,
+      "page_returns": 4024,
+      "refills": [
+        155,
+        412,
+        1162,
+        2442
+      ],
+      "requests": [
+        16375,
+        16443,
+        16312,
+        16466
+      ],
+      "reserved": 8388608,
+      "small_searches": 238,
+      "sweeps": 0,
+      "trimmed": [
+        1835008,
+        0
+      ]
+    },
+    {
+      "before": [
+        1818624,
+        0
+      ],
+      "cached": 834992,
+      "capacity": 1169776,
+      "checksum": 4040229314519133235,
+      "idle": [
+        8413184,
+        0
+      ],
+      "idle_cached": 1169776,
+      "idle_capacity": 1169776,
+      "operations": 524288,
+      "page_returns": 3887,
+      "refills": [
+        230,
+        312,
+        1077,
+        2411
+      ],
+      "requests": [
+        16126,
+        16280,
+        16381,
+        16446
+      ],
+      "reserved": 8388608,
+      "small_searches": 278,
+      "sweeps": 0,
+      "trimmed": [
+        1835008,
+        0
+      ]
+    }
+  ],
+  "reserve": [
+    {
+      "before": [
+        1814528,
+        0
+      ],
+      "cached": 1044688,
+      "capacity": 3266928,
+      "checksum": 10403206003451194146,
+      "idle": [
+        5648384,
+        0
+      ],
+      "idle_cached": 3266928,
+      "idle_capacity": 3266928,
+      "operations": 524288,
+      "page_returns": 185,
+      "refills": [
+        87,
+        67,
+        101,
+        110
+      ],
+      "requests": [
+        16540,
+        16442,
+        16274,
+        16340
+      ],
+      "reserved": 10485760,
+      "small_searches": 157,
+      "sweeps": 0,
+      "trimmed": [
+        1830912,
+        0
+      ]
+    },
+    {
+      "before": [
+        1818624,
+        0
+      ],
+      "cached": 1288656,
+      "capacity": 3266928,
+      "checksum": 3457905246813094729,
+      "idle": [
+        5451776,
+        0
+      ],
+      "idle_cached": 3266928,
+      "idle_capacity": 3266928,
+      "operations": 524288,
+      "page_returns": 114,
+      "refills": [
+        57,
+        69,
+        64,
+        107
+      ],
+      "requests": [
+        16424,
+        16285,
+        16436,
+        16323
+      ],
+      "reserved": 8388608,
+      "small_searches": 159,
+      "sweeps": 0,
+      "trimmed": [
+        1835008,
+        0
+      ]
+    },
+    {
+      "before": [
+        1810432,
+        0
+      ],
+      "cached": 1788592,
+      "capacity": 3266928,
+      "checksum": 9330221756532099359,
+      "idle": [
+        6213632,
+        0
+      ],
+      "idle_cached": 3266928,
+      "idle_capacity": 3266928,
+      "operations": 524288,
+      "page_returns": 318,
+      "refills": [
+        119,
+        191,
+        63,
+        112
+      ],
+      "requests": [
+        16375,
+        16443,
+        16312,
+        16466
+      ],
+      "reserved": 10485760,
+      "small_searches": 211,
+      "sweeps": 0,
+      "trimmed": [
+        1826816,
+        0
+      ]
+    },
+    {
+      "before": [
+        1802240,
+        0
+      ],
+      "cached": 2325936,
+      "capacity": 3266928,
+      "checksum": 4040229314519133235,
+      "idle": [
+        6025216,
+        0
+      ],
+      "idle_cached": 3266928,
+      "idle_capacity": 3266928,
+      "operations": 524288,
+      "page_returns": 133,
+      "refills": [
+        72,
+        58,
+        69,
+        111
+      ],
+      "requests": [
+        16126,
+        16280,
+        16381,
+        16446
+      ],
+      "reserved": 10485760,
+      "small_searches": 262,
+      "sweeps": 0,
+      "trimmed": [
+        1822720,
+        0
+      ]
+    }
+  ]
+}

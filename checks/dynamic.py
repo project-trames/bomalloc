@@ -4,6 +4,7 @@ from ctypes import CDLL, c_size_t, c_uint32, c_ubyte, c_void_p, memset
 from pathlib import Path
 import sys
 import threading
+import time
 
 if sys.platform == "win32":
     from ctypes import WinDLL, WinError, get_last_error, wintypes
@@ -95,6 +96,15 @@ def exercise(path):
         # Do not flush worker caches by hand. Thread exit must return leases.
         lib.bo_collect()
         left = lib.bo_reserved_bytes()
+        # On POSIX the Python thread can report completion before native
+        # TLS destructors run. Allow those releases to become collectible.
+        # abi.c checks the immediate post-pthread_join case separately.
+        if left and sys.platform != "win32":
+            deadline = time.monotonic() + 1
+            while left and time.monotonic() < deadline:
+                time.sleep(0.005)
+                lib.bo_collect()
+                left = lib.bo_reserved_bytes()
         if left:
             raise ValueError(f"worker cache survived thread exit with {left} bytes")
         blocks = [[] for _ in range(workers)]
