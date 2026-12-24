@@ -2,7 +2,7 @@
 
 [macOS 分项数据](extended-darwin-arm64/README.md) · [Linux 分项数据](extended-linux-arm64/README.md) · [全部吞吐比与同轮胜次](extended.md) · [离线交互图](index.html) · [复现方法](../README.md)
 
-同一台 Apple M6 先跑 macOS，再跑 6 vCPU 的 Lima Linux 虚拟机。每个平台有 46 项吞吐、2 项采样延迟和 7 项内存配置。每个配置下的六个分配器都重新跑了六轮，scale 4，每个位置各出现一次。共 3,960 个独立进程。这里使用默认版 bomalloc，之前的 C 前缀实验没有启用。本批不含 x86-64，也不与旧的四家数据拼接。
+[实测源码](https://github.com/project-trames/bomalloc/tree/89b4dc0fa09392049a5e080dbd704cfaf634d674)使用同一台 Apple M6 先跑 macOS，再跑 6 vCPU 的 Lima Linux 虚拟机。每个平台有 46 项吞吐、2 项采样延迟和 7 项内存配置。每个配置下的六个分配器都重新跑了六轮，scale 4，每个位置各出现一次。共 3,960 个独立进程。这里使用默认版 bomalloc，之前的 C 前缀实验没有启用。本批不含 x86-64，也不与旧的四家数据拼接。
 
 ## 吞吐
 

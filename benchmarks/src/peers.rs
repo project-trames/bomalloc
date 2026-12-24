@@ -101,7 +101,7 @@ mod tests {
             let l = Layout::from_size_align(257, alignment).unwrap();
             unsafe {
                 let p = a.alloc_zeroed(l);
-                assert!(!p.is_null() && p.addr() % alignment == 0);
+                assert!(!p.is_null() && p.addr().is_multiple_of(alignment));
                 assert!(
                     std::slice::from_raw_parts(p, l.size())
                         .iter()
@@ -109,7 +109,7 @@ mod tests {
                 );
                 p.write_bytes(71, l.size());
                 let q = a.realloc(p, l, 8193);
-                assert!(!q.is_null() && q.addr() % alignment == 0);
+                assert!(!q.is_null() && q.addr().is_multiple_of(alignment));
                 assert!(
                     std::slice::from_raw_parts(q, l.size())
                         .iter()

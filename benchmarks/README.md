@@ -64,9 +64,12 @@ Use the pre-trim full, freed and idle samples to compare retention.
 
 ### Report checks
 
-Use `python3 -B benchmarks/summary.py --check --verify-extended` to
-compare the six-way results with the current checkout. The original
-four-way recordings have their own source revision.
+Use `python3 -B benchmarks/summary.py --check` to audit the archived
+reports. For exact six-way source verification run the same command
+with `--verify-extended` at [the measured revision](https://github.com/project-trames/bomalloc/tree/89b4dc0fa09392049a5e080dbd704cfaf634d674).
+That digest includes the Rust unit tests. The subsequent change to two
+alignment assertions affects the digest even though only the tests changed.
+The original four-way recordings have their own source revision.
 
 The summary command audits the two six-way CSV files, four primary CSV files and the earlier
 macOS pass, their per-platform reports, cross-platform work, address-space
