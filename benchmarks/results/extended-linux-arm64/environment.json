@@ -3,7 +3,7 @@
   "label": "Linux ARM64 with snmalloc and rpmalloc",
   "os": "Linux",
   "arch": "aarch64",
-  "started_utc": "2026-12-24T09:59:12.241642+00:00",
+  "started_utc": "2026-12-24T11:32:40.726992+00:00",
   "cpu": "Apple M6 (Lima VM)",
   "libc": [
     "glibc",
@@ -242,17 +242,17 @@
       4
     ]
   ],
-  "source_sha256": "4b11ac658878414eaf8fbf1f72c48b56f3391a623d23f0e53367a1bbba6b4a5c",
-  "runner_sha256": "e6dba4049b2aeedc10ba0122b698d9f22e61755dfbccb4a589495c76767f3d96",
+  "source_sha256": "f629449c875ad8a346c27d90a724ff6e39276a1e244f7578e808247ed1d56aad",
+  "runner_sha256": "f669cdebebf581eed853ae4a9f4d01850a7068c46f652f20c64d92c52287306a",
   "binary_sha256": {
-    "bomalloc-compare": "5d8db35dc3996b294b0afc2fdce33f46f9e6c037271680b064795da2fe9dfde3",
-    "c-api": "d8aca092b1cdc11c6caf407daf62611e6a4e7f269747bcc6c3e6311f7b0c8142",
-    "app-bo": "a3263c127d04f6dedfc0fbf0f838d0694a8d7217f47a87ca687e0ad717595a78",
-    "app-mi": "96da56b9fe5ececc8b0cdd425e3006d250b790e91f633b8c97d9bd60e1d7fe02",
-    "app-je": "da3b9ee16cb7a805aae36a9ba4feb50521cb1f09908ea9e986d0992d4bc031fb",
-    "app-sn": "4ae0fe61fe6319144d60984ef7c48aa7a29565f44e6875784f41f8546cbdf7aa",
-    "app-rp": "7c3cd776fe5b8d11898415a270ce34e270ef1c69fa0a268b1f5a31f9aadafa5f",
-    "app-sys": "90c1e3f8241826f1300e5aefd60c247fabeaa1f5a07b892aa3ed61cae031fe4b"
+    "bomalloc-compare": "ac86821eea016b2068be6e8f1a6955f70fdcd69af9e71d4f81605939df159449",
+    "c-api": "8470ae4266c821d6fb90cedd722b5685a10b9b18894b724cc8b13cd672bebb22",
+    "app-bo": "7ee2d6ec76aadcc34c6e28558045b22fab5ef7439444ce7e42409e895c49ce4b",
+    "app-mi": "e179e6b9c88ce178b9cf9af0e5476e0d4c2800cf9bb35e12a713a1e51c21f491",
+    "app-je": "46b3a70db922c53909967346923a26197d8d95820fc56cf3d1b0f5e955ce8204",
+    "app-sn": "e309a205e30e46b7df371eac4f404db2aba77f1026d6dd4b4def934e6333bcda",
+    "app-rp": "248967d2c7a3c5b66bac2c479739b766314db139890acc1d0a205759ff9feff2",
+    "app-sys": "2d70c98d2e8caabbc5456acfe73e8d9370cdebdbd6d3db75398e2e8e6454d500"
   },
   "allocators": [
     "bo",
@@ -267,5 +267,5 @@
     "rpmalloc-2.0.1": "7e91cac119f34a4c49f74c9c6eef305601871f470f65c76dd31f0c5c49db7360"
   },
   "cxx": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
-  "raw_sha256": "89c77b0bacb4bcdbbfa04992d8c5adbb1fab1cb2988179a95243f8efbb788250"
+  "raw_sha256": "98a4505e5946862fb7bca2af8c68e094ddd3b0ee73cfa3392e67b9f2fff34b92"
 }

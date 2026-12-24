@@ -3,7 +3,7 @@
   "label": "macOS ARM64 with snmalloc and rpmalloc",
   "os": "Darwin",
   "arch": "arm64",
-  "started_utc": "2026-12-24T09:57:07.572158+00:00",
+  "started_utc": "2026-12-24T11:30:18.176630+00:00",
   "cpu": "Apple M6",
   "libc": [
     "",
@@ -242,17 +242,17 @@
       4
     ]
   ],
-  "source_sha256": "4b11ac658878414eaf8fbf1f72c48b56f3391a623d23f0e53367a1bbba6b4a5c",
-  "runner_sha256": "e6dba4049b2aeedc10ba0122b698d9f22e61755dfbccb4a589495c76767f3d96",
+  "source_sha256": "f629449c875ad8a346c27d90a724ff6e39276a1e244f7578e808247ed1d56aad",
+  "runner_sha256": "f669cdebebf581eed853ae4a9f4d01850a7068c46f652f20c64d92c52287306a",
   "binary_sha256": {
-    "bomalloc-compare": "fa80e4fcf4463fb12cb745fe4d9e16cb99caacab68fea7f16d8546831a753836",
-    "c-api": "26a1449c7805bf4f0e776db44856b2e1db796ba42264ed458286055cbcb14b8f",
-    "app-bo": "631f7289fc3f1b1aaf7168ec00fa928e01186bcb47139724f6a0d11e81375732",
-    "app-mi": "e5fd48d7e82563f4bda962dbb0b4e093247e58e207362fc3657caf5efdea670e",
-    "app-je": "88308cd90dda2efab15923938997b516f0485a615be994488fea349dad073c6c",
-    "app-sn": "32d21037c75a7505f36f3dcb3c7a879765772fbc541811da072f4a73707444d7",
-    "app-rp": "bad63eb4aaee13f8c0ec4ca8a9c11b15ada87f2aa59017101fa12ec7683eb00f",
-    "app-sys": "9111f58b50cc8e4f779d44514af8c71481335390b04c63d30dfcea5632773f3c"
+    "bomalloc-compare": "ffd71a610111da66051db3f54ce6706d977af537b6c1ffa32f5557d8e0f7952d",
+    "c-api": "e9f4f975491532762ab35bc266e117fe82f697b2fab93f3423feca72ff0ecd10",
+    "app-bo": "217c62c31139f90fbacfecea76c0064244f07021b0b67b4ac4245e347913ab8e",
+    "app-mi": "5772f4bf11c4d357a77d4d364857dd7af619e3e9e68941698be97cb8acbc1c65",
+    "app-je": "46911311f7264d6be7de98ecda5ba76657a3aa24602b27bcd0137ebedc491e5d",
+    "app-sn": "d8ab2a6e2617cbaf12697a206053e5f6791176b493998bd525ab43de0117e143",
+    "app-rp": "596965cba491b5af70be8cfcc5291706c77274bbfc513dd955d3a78e45403054",
+    "app-sys": "c1fc64700d1c57a7a42d9036d18e50188933f4f4eafb023ea3655db368ac9b41"
   },
   "allocators": [
     "bo",
@@ -267,5 +267,5 @@
     "rpmalloc-2.0.1": "7e91cac119f34a4c49f74c9c6eef305601871f470f65c76dd31f0c5c49db7360"
   },
   "cxx": "Apple clang version 21.0.0 (clang-2100.3.34.2)",
-  "raw_sha256": "ff6715dfa847ff54e94bbecae94cd51600ddbf706e7ce7ed94558784596bbaeb"
+  "raw_sha256": "fa390ae3f0c9e21726a53dd94b0b63afd92509796a14ddb23f4972782257aec7"
 }
