@@ -19,8 +19,10 @@ lockfile, results and source digest.
 
 ## Reproduce
 
-Use an otherwise idle macOS or glibc Linux machine, Rust 1.88 or later,
-a C toolchain, make, and Python 3.9 or later.
+Use an otherwise idle machine, Rust 1.88 or later, a C toolchain, make,
+and Python 3.9 or later. macOS and glibc Linux use the default host
+toolchains. The Windows job uses native Python, Rust for
+`x86_64-pc-windows-gnu` and MinGW GCC. See the workflow for build paths.
 
 ```sh
 python3 benchmarks/run.py target/trial --rounds 8 --scale 4
@@ -127,8 +129,10 @@ includes SQL execution and internal caching.
 ## Memory
 
 Raw values are process RSS in bytes and, on Darwin, physical footprint
-from `proc_pid_rusage`. Tables subtract each process's initial measurement.
-These are snapshots, not high-water marks. Freed is sampled immediately
+from `proc_pid_rusage`. Windows reports the current
+[working set](https://learn.microsoft.com/en-us/windows/win32/api/psapi/ns-psapi-process_memory_counters)
+in the resident column. Tables subtract each process's initial measurement.
+Freed is sampled immediately
 after the burst, idle after 200 ms, and trim after explicit collection.
 Final follows release of remaining payloads and another collection.
 Survivors must still contain their end markers. Metadata and the system
@@ -150,13 +154,17 @@ before the controller trims and the workers exit.
 
 Trim calls bomalloc collect, mi_collect(true), jemalloc thread-cache
 flush plus all-arena purge, or system pressure relief / malloc_trim.
+The Windows system trial uses HeapCompact on the process heap. Its C and
+SQLite workloads pair the C runtime's malloc with _msize.
 OS policies differ. On Darwin reusable pages can remain resident, so
 compare physical footprint alongside RSS.
 
-## Independent Linux run
+## Independent x86-64 runs
 
 The manual [comparison workflow](../.github/workflows/compare.yml)
-runs the full eight rounds at scale four on one x86-64 Linux runner.
+runs eight rounds at scale four on Linux, Windows or both. The Windows
+runner uses [the image's MSYS2 installation](https://github.com/actions/runner-images/blob/main/images/windows/Windows2025-Readme.md#msys2)
+for the native library builds. Set the smoke input for a single round at scale one.
 It stores only the report, raw CSV and environment as a temporary
 artifact. Its CPU model and available parallelism can vary between
 jobs. Interpret the results within one job. The regular CI run uses

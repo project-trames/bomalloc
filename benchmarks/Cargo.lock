@@ -24,6 +24,7 @@ dependencies = [
  "serde_json",
  "tikv-jemalloc-sys",
  "tikv-jemallocator",
+ "windows-sys",
 ]
 
 [[package]]

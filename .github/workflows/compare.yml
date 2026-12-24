@@ -1,12 +1,23 @@
 name: Allocator comparison
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        type: choice
+        default: both
+        options: [both, linux, windows]
+        description: x86-64 runners
+      smoke:
+        type: boolean
+        default: false
+        description: Run one round at scale one
 
 permissions:
   contents: read
 
 jobs:
   linux-x86:
+    if: inputs.platform != 'windows'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -16,10 +27,47 @@ jobs:
       - name: Record balanced trials on one shared x86-64 runner
         run: |
           python3 -B benchmarks/test_runner.py
-          python3 benchmarks/run.py target/linux-x86_64 --rounds 8 --scale 4 --label "Linux x86-64 (GitHub Actions)"
+          python3 benchmarks/run.py target/linux-x86_64 --rounds ${{ inputs.smoke && 1 || 8 }} --scale ${{ inputs.smoke && 1 || 4 }} --label "Linux x86-64 (GitHub Actions)"
       - uses: actions/upload-artifact@v4
         with:
           name: linux-x86_64
           path: target/linux-x86_64/
+          if-no-files-found: error
+          retention-days: 7
+  windows-x86:
+    if: inputs.platform != 'linux'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare MinGW GCC and make for all four allocators
+        shell: pwsh
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-make diffutils"
+      - name: Record native Windows x86-64 trials
+        shell: pwsh
+        env:
+          RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-gnu
+          BOMALLOC_BENCH_TARGET: C:/bomalloc-target
+          CC: gcc
+          PYTHONUTF8: "1"
+        run: |
+          $env:PATH = "C:\msys64\mingw64\bin;C:\msys64\usr\bin;$env:PATH"
+          $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name.Trim()
+          python -B benchmarks/test_runner.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B benchmarks/run.py target/windows-x86_64 --rounds ${{ inputs.smoke && 1 || 8 }} --scale ${{ inputs.smoke && 1 || 4 }} --cpu "$cpu" --label "Windows x86-64 (GitHub Actions, MinGW)"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ("${{ inputs.smoke }}" -eq "true") {
+            python -B benchmarks/lab.py target/lab-smoke --groups layout remote packets roles --scale 1 --rounds 1 --verify-source
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64
+          path: target/windows-x86_64/
           if-no-files-found: error
           retention-days: 7

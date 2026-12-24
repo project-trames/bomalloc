@@ -35,6 +35,13 @@ fn trim(name: &str) {
         "sys" => unsafe {
             libc::malloc_trim(0);
         },
+        #[cfg(windows)]
+        "sys" => unsafe {
+            // Rust's System heap is the process heap. Compact it without
+            // evicting the working set of unrelated process allocations.
+            use windows_sys::Win32::System::Memory::{GetProcessHeap, HeapCompact};
+            HeapCompact(GetProcessHeap(), 0);
+        },
         _ => panic!("no purge API for {name}"),
     }
 }

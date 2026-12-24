@@ -6,6 +6,8 @@ use std::ffi::{CStr, c_int, c_void};
 use std::ptr::null_mut;
 use tikv_jemalloc_sys as je;
 
+#[cfg(windows)]
+use libc::_msize as system_size;
 #[cfg(target_os = "macos")]
 use libc::malloc_size as system_size;
 #[cfg(target_os = "linux")]

@@ -17,6 +17,9 @@ tikv-jemalloc-sys = "0.8"
 libc = "0.2"
 serde_json = "1.0.151"
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Memory", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

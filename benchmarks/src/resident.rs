@@ -1,3 +1,23 @@
+#[cfg(windows)]
+pub fn snapshot() -> (usize, usize) {
+    use windows_sys::Win32::System::ProcessStatus::{
+        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+    };
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    let size = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+    let mut info = PROCESS_MEMORY_COUNTERS {
+        cb: size,
+        ..Default::default()
+    };
+    // SAFETY: this pseudo-handle refers to this process and the structure
+    // has the exact size supplied to the OS.
+    assert_ne!(
+        unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut info, size) },
+        0
+    );
+    (info.WorkingSetSize, 0)
+}
+
 #[cfg(target_os = "macos")]
 pub fn snapshot() -> (usize, usize) {
     let mut info = std::mem::MaybeUninit::<libc::rusage_info_v0>::uninit();

@@ -5,6 +5,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 import hashlib
 import json
+import mmap
 import os
 from pathlib import Path
 import platform
@@ -53,11 +54,12 @@ def hash_file(path):
 
 def build(path, cwd=ROOT, features=("counts", "lab")):
     path.mkdir(exist_ok=True, parents=True)
+    target = Path(os.environ.get("BOMALLOC_BENCH_TARGET", ROOT / "target")).resolve()
     for feature in features:
         subprocess.run(["cargo", "build", "--release", "--locked", "--bin", "allocator-lab",
-                        "--features", feature, "--target-dir", ROOT / "target", "-j", "3"],
+                        "--features", feature, "--target-dir", target, "-j", "3"],
                        check=True, cwd=cwd)
-        shutil.copy2(ROOT / "target/release/allocator-lab", path / feature)
+        shutil.copy2(run.executable(target / "release", "allocator-lab"), run.executable(path, feature))
 
 
 def launch(exe, name, mode, case, scale):
@@ -79,15 +81,15 @@ def execute(args):
     build(binary)
     meta = dict(schema=1, groups=list(groups), seed=SEED, rounds=args.rounds, scale=args.scale,
                 source_sha256=before, runner_sha256=hash_file(Path(__file__)),
-                binary_sha256={k:hash_file(binary / k) for k in ["counts", "lab"]},
+                binary_sha256={k:hash_file(run.executable(binary, k)) for k in ["counts", "lab"]},
                 cpu=args.cpu or run.cpu_model(), os=platform.system(), arch=platform.machine(),
-                os_release=platform.release(), cpus=os.cpu_count(), page_bytes=os.sysconf("SC_PAGE_SIZE"),
+                os_release=platform.release(), cpus=os.cpu_count(), page_bytes=mmap.PAGESIZE,
                 started_utc=datetime.now(timezone.utc).isoformat(), rustflags=os.getenv("RUSTFLAGS", ""),
                 rustc=subprocess.check_output(["rustc", "-V"], text=True, cwd=ROOT).strip())
     with (out / "samples.jsonl").open("x") as f:
         for feature, rounds in [("counts", 1), ("lab", args.rounds)]:
             for r, name, case, i, mode in schedule(groups, rounds, SEED):
-                row = launch(binary / feature, name, mode, case, args.scale)
+                row = launch(run.executable(binary, feature), name, mode, case, args.scale)
                 if row["counts"] != (feature == "counts"):
                     raise ValueError("diagnostic/timed executable mismatch")
                 row.update(group=name, mode=mode, case=case, order=i, round=r)

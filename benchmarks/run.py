@@ -5,6 +5,7 @@ import csv
 from datetime import datetime, timezone
 import hashlib
 import json
+import mmap
 import os
 from pathlib import Path
 import platform
@@ -47,14 +48,18 @@ def digest():
     for base in [ROOT.parent / "crates" / c for c in ("bomalloc-core", "bomalloc", "bomalloc-ffi")] + [ROOT]:
         files += [base / "Cargo.toml", *sorted((base / "src").rglob("*.rs"))]
     for path in files:
-        h.update(str(path.relative_to(ROOT.parent)).encode() + b"\0")
+        h.update(path.relative_to(ROOT.parent).as_posix().encode() + b"\0")
         h.update(path.read_bytes() + b"\0")
     return h.hexdigest()
 
 
+def executable(directory, name):
+    return directory / (name + ".exe" if os.name == "nt" else name)
+
+
 def binary_hashes(directory):
     names = ["bomalloc-compare", "c-api"] + ["app-" + a for a in NAMES]
-    return {n: hashlib.sha256((directory / n).read_bytes()).hexdigest() for n in names}
+    return {n: hashlib.sha256(executable(directory, n).read_bytes()).hexdigest() for n in names}
 
 
 def schedule(selected, rounds, seed):
@@ -73,10 +78,10 @@ def schedule(selected, rounds, seed):
 
 def command(directory, allocator, case, n, scale):
     if case in APPS:
-        return [directory / ("app-" + allocator), case, str(n), str(scale)]
+        return [executable(directory, "app-" + allocator), case, str(n), str(scale)]
     if case in C_ABI:
-        return [directory / "c-api", allocator, case, str(scale)]
-    return [directory / "bomalloc-compare", allocator, case, str(n), str(scale)]
+        return [executable(directory, "c-api"), allocator, case, str(scale)]
+    return [executable(directory, "bomalloc-compare"), allocator, case, str(n), str(scale)]
 
 
 def cpu_model():
@@ -93,7 +98,8 @@ def run(args):
     out.mkdir(parents=True, exist_ok=True)
     if (out / "raw.csv").exists():
         raise FileExistsError("use a fresh directory or --report-only")
-    directory = ROOT / "target/release"
+    target = Path(os.environ.get("BOMALLOC_BENCH_TARGET", ROOT / "target")).resolve()
+    directory = target / "release"
     env = {k: v for k, v in os.environ.items() if not k.startswith(
         ("MIMALLOC_", "MALLOC_", "_RJEM_", "JEMALLOC_", "DYLD_", "LD_PRELOAD", "Malloc"))}
     selected = [(c, n) for c, n in CASES if not args.cases or c in args.cases]
@@ -103,16 +109,16 @@ def run(args):
         raise ValueError("rounds and scale must be positive")
     source_hash = digest()
     subprocess.run(["cargo", "build", "--bins", "--release", "--locked", "-j", "3",
-                    "--target-dir", ROOT / "target"], cwd=ROOT, check=True)
+                    "--target-dir", target], cwd=ROOT, check=True)
     metadata = {
         "schema": 2, "label": args.label, "os": platform.system(), "arch": platform.machine(),
         "started_utc": datetime.now(timezone.utc).isoformat(),
         "cpu": args.cpu or cpu_model(), "libc": platform.libc_ver(),
         "python": platform.python_version(), "rustflags": os.getenv("RUSTFLAGS", ""),
-        "os_release": platform.release(), "cpus": os.cpu_count(), "page_bytes": os.sysconf("SC_PAGE_SIZE"),
+        "os_release": platform.release(), "cpus": os.cpu_count(), "page_bytes": mmap.PAGESIZE,
         "rustc": subprocess.check_output(["rustc", "-V"], text=True, cwd=ROOT).strip(),
-        "cc": subprocess.check_output(["cc", "--version"], text=True).splitlines()[0],
-        "sqlite": subprocess.check_output([directory / "c-api", "--sqlite-version"], text=True).strip(),
+        "cc": subprocess.check_output([os.getenv("CC", "cc"), "--version"], text=True).splitlines()[0],
+        "sqlite": subprocess.check_output([executable(directory, "c-api"), "--sqlite-version"], text=True).strip(),
         "scale": args.scale, "rounds": args.rounds, "seed": args.seed, "cases": selected,
         "source_sha256": source_hash, "runner_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "binary_sha256": binary_hashes(directory),
@@ -247,7 +253,7 @@ def report(out):
                 payload = " / ".join(f"{rows[0][k]/2**20:.2f}" for k in ("requested", "kept")
                                      if k in rows[0]) or "—"
                 lines.append(f"| {case} | {a} | {payload} | " + " | ".join(f"{v:.2f}" for v in values) + " |")
-    (out / "README.md").write_text("\n".join(lines) + "\n")
+    (out / "README.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
