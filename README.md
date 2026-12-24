@@ -17,6 +17,14 @@ Use `GLOBAL.flush()` before a long park and `GLOBAL.collect()` under memory
 pressure. The explicit `Arena::new(OsSource, limit)` interface supports
 independent limits. Allocation during TLS teardown uses the same arena.
 
+On Linux with 4 KiB pages the hosted allocator can request transparent
+huge pages during sustained small-object growth. It checks residency of
+the preceding segment and leaves at least one mapping unhinted after
+three consecutive hints. A change from dense to sparse writes can still
+increase RSS. See the [Linux experiment](benchmarks/lab.md#linux-mapping-density).
+Use `default-features = false` for the hosted Rust or C crate to omit the
+`linux-thp` feature. Explicit `Arena<OsSource>` instances use ordinary mappings.
+
 The hosted allocator uses `Arena::local_buffered()`. This adds bounded
 free lists for size classes and ordinary page runs up to 128 KiB. Runs
 above 64 KiB pay for their first slot from the same growth budget.

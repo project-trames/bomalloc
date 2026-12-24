@@ -149,3 +149,51 @@ use the same idle interval. Report reserved bytes separately from process
 RSS and Darwin physical footprint. Process-wide deltas include harness
 storage. The final assertion requires zero reserved bytes after joins
 and explicit collection.
+
+## Linux mapping density
+
+```sh
+python3 -B benchmarks/experiments/mapping.py target/mapping --rounds 12 --verify-source
+python3 -B benchmarks/experiments/mapping.py target/mapping --report-only
+```
+
+The runner builds the same binaries with default features and with
+`--no-default-features` and alternates them on one Linux host. The latter
+omits the allocator's THP hints. Kernel policy can still produce huge
+pages in either group. The archived environment records the kernel's THP
+settings, including its defragmentation policy. Nothing is changed in
+sysfs. Recording requires readable `/proc/self/smaps_rollup`.
+
+The Linux hosted heap on 4 KiB base pages checks residency with
+[mincore](https://man7.org/linux/man-pages/man2/mincore.2.html) only on
+growth after exhausting a final small-object slice. All 504 data pages
+of the previous segment must be resident. The source then requests
+[MADV_HUGEPAGE](https://man7.org/linux/man-pages/man2/madvise.2.html)
+before the first write to a fresh segment. The query is a snapshot.
+Success of the hint does not imply a particular page size. Three
+successive hints force a fresh observation on an unhinted mapping.
+A short change in density can still inflate memory use. This bound
+applies to one growth chain, not to the process.
+
+For each object size, 64 B and 4096 B, one thread fills 32 segments
+(64 MiB reserved, 63 MiB payload). The system allocator stores the
+pre-touched pointer array. Time covers allocation, recording the pointer
+and writing the first byte as specified. Verification reads only the
+initialized bytes before the separate free interval. All intervals
+exclude process memory sampling and the final explicit collection.
+
+| Pattern | First-byte writes |
+| --- | --- |
+| none | Zero |
+| sparse | One per 32 KiB slice |
+| dense | Every object |
+| fade | Dense for five segments, then sparse |
+| late | None for four segments, then dense |
+
+RSS and `AnonHugePages` are deltas from the pre-allocation snapshot.
+Retained bytes count allocator backing immediately after free. The
+remote group reuses the partition test above at 16, 32, 64 and 128 MiB.
+Its combined time includes reissue and first touches. The control
+workloads come from the main comparison suite. Only its latency case
+reports per-operation P99. For all groups `faster_rounds` counts rounds
+with lower elapsed time than that round's unhinted control.

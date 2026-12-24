@@ -2,6 +2,9 @@ use bomalloc_core::{Advice, SegmentSource};
 use std::alloc::Layout;
 use std::ptr::NonNull;
 
+#[cfg(all(target_os = "linux", feature = "linux-thp", not(miri)))]
+pub(super) use platform::advise_growth;
+
 /// Virtual memory supplied directly by the OS. Never calls the Rust heap.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct OsSource;
@@ -139,6 +142,33 @@ mod platform {
         }
         PAGE.store(value, Ordering::Relaxed);
         Some(value)
+    }
+
+    // Query the kernel's residency bits, never bytes of live allocations.
+    // A refused or unavailable hint leaves an ordinary anonymous mapping.
+    #[cfg(all(target_os = "linux", feature = "linux-thp"))]
+    pub(crate) unsafe fn advise_growth(previous: NonNull<u8>, fresh: NonNull<u8>) -> bool {
+        use bomalloc_core::{SEGMENT_SIZE, SLICE_SIZE};
+        const BASE_PAGE: usize = 4096;
+        const PAYLOAD: usize = SEGMENT_SIZE - SLICE_SIZE;
+        if page_size() != Some(BASE_PAGE) {
+            return false;
+        }
+        let mut resident = [0u8; PAYLOAD / BASE_PAGE];
+        // SAFETY: the lease pins this aligned segment for the call.
+        // mincore writes one byte per system page into our stack buffer.
+        let result = unsafe {
+            libc::mincore(
+                previous.as_ptr().add(SLICE_SIZE).cast(),
+                PAYLOAD,
+                resident.as_mut_ptr(),
+            )
+        };
+        if result != 0 || !resident.iter().all(|v| v & 1 != 0) {
+            return false;
+        }
+        // SAFETY: fresh is an untouched, exclusive 2 MiB anonymous map.
+        unsafe { libc::madvise(fresh.as_ptr().cast(), SEGMENT_SIZE, libc::MADV_HUGEPAGE) == 0 }
     }
 
     pub(super) fn map(layout: Layout) -> Option<NonNull<u8>> {

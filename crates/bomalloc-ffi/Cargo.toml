@@ -10,5 +10,9 @@ repository.workspace = true
 [lib]
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+default = ["linux-thp"]
+linux-thp = ["bomalloc/linux-thp"]
+
 [dependencies]
-bomalloc = { path = "../bomalloc", version = "=0.1.0" }
+bomalloc = { path = "../bomalloc", version = "=0.1.0", default-features = false }

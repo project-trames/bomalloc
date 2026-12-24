@@ -52,6 +52,25 @@ pub unsafe trait SegmentSource {
     /// than one segment, for example in a cached source.
     unsafe fn advise(&self, _ptr: NonNull<u8>, _length: usize, _advice: Advice) {}
 
+    /// Maximum number of consecutive growth hints accepted along one
+    /// chain of small-object segments. Zero disables the hook entirely.
+    const GROWTH_LIMIT: u8 = 0;
+
+    /// Prepare a new segment after the same class exhausted the last
+    /// slice of an earlier segment. Return true if a hint was applied.
+    /// A skipped or declined hint starts a new chain. Implementations
+    /// may query the old mapping's residency, never its contents.
+    ///
+    /// # Safety
+    ///
+    /// Both pointers are live, distinct segment bases from this source.
+    /// `previous` can have concurrent readers and writers. The caller
+    /// owns `fresh` exclusively and has not yet initialized its header.
+    /// Do not retain either pointer or change the previous mapping.
+    unsafe fn advise_growth(&self, _previous: NonNull<u8>, _fresh: NonNull<u8>) -> bool {
+        false
+    }
+
     /// Obtain uninitialized storage, or return `None` without side effects.
     fn acquire(&self, layout: Layout) -> Option<NonNull<u8>>;
 
@@ -178,6 +197,7 @@ impl<S: SegmentSource> Arena<S> {
         &self,
         hint: &mut usize,
         locality: Option<u32>,
+        previous: Option<&Lease>,
         mut request: impl FnMut(&mut Visit) -> Option<T>,
     ) -> Option<T> {
         let mut find = |preferred: Option<u32>| {
@@ -210,9 +230,17 @@ impl<S: SegmentSource> Arena<S> {
             }
             None => return None,
         };
+        // No directory guard spans a source call. Only new, untagged
+        // segments can receive a growth hint, before the first write.
+        let depth = if let Some(lease) = previous {
+            // SAFETY: acquire returned an exclusive, aligned segment.
+            unsafe { lease.advise_growth(&self.source, raw) }
+        } else {
+            0
+        };
         *hint = self.next_shard.fetch_add(1, Ordering::Relaxed) % crate::directory::SHARDS;
         // SAFETY: the source supplied an exclusive aligned segment.
-        let mut new = unsafe { Visit::init(raw, tag, *hint) };
+        let mut new = unsafe { Visit::init(raw, tag, *hint, depth) };
         let result = request(&mut new);
         self.directory.push(*hint, new);
         result
@@ -247,7 +275,7 @@ impl<S: SegmentSource> Arena<S> {
             return None;
         }
         let mut hint = 0;
-        let mut attempt = || self.pooled(&mut hint, locality, |v| v.pages(count, align));
+        let mut attempt = || self.pooled(&mut hint, locality, None, |v| v.pages(count, align));
         let base = attempt().or_else(|| {
             self.collect();
             attempt()
@@ -452,7 +480,15 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
                     return Some(block);
                 }
             }
-            self.hot[class.index] = None;
+            // The normal case relinquishes the lease before searching.
+            // Sources which sample growth can pin just the final slice
+            // until we know whether this refill actually needs a new map.
+            if S::GROWTH_LIMIT == 0
+                || self.locality.is_some()
+                || !self.hot[class.index].as_ref().is_some_and(Lease::is_last)
+            {
+                self.hot[class.index] = None;
+            }
         }
         // Let alternating short bursts reuse the same backing. Only a
         // sustained run of slow returns should trigger a collection.
@@ -470,17 +506,22 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
         match route {
             Route::Small(class) => self.refill(class),
             Route::Pages { count, align } => {
-                self.arena
-                    .pooled(&mut self.hint, self.locality, |v| v.pages(count, align))
+                self.arena.pooled(&mut self.hint, self.locality, None, |v| {
+                    v.pages(count, align)
+                })
             }
             Route::Direct => self.arena.acquire(layout, None),
         }
     }
 
     fn refill(&mut self, class: Class) -> Option<NonNull<u8>> {
-        let mut lease = self
-            .arena
-            .pooled(&mut self.hint, self.locality, |v| v.lease(class))?;
+        // Dropped on both success and failure, before any pressure retry.
+        let previous = self.hot[class.index].take();
+        let mut lease =
+            self.arena
+                .pooled(&mut self.hint, self.locality, previous.as_ref(), |v| {
+                    v.lease(class)
+                })?;
         let ptr = lease.take(class);
         self.hot[class.index] = Some(lease);
         NonNull::new(ptr)

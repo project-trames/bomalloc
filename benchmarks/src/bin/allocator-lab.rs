@@ -2,6 +2,9 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 #[path = "../lab/layout.rs"]
 mod layout;
+#[cfg(all(target_os = "linux", not(feature = "counts")))]
+#[path = "../lab/mapping.rs"]
+mod mapping;
 #[allow(dead_code)]
 #[path = "../ops.rs"]
 mod ops;
@@ -35,6 +38,8 @@ fn main() {
     let scale = args[4].parse::<usize>().unwrap();
     assert!((1..=16).contains(&scale));
     let row = match args[1].as_str() {
+        #[cfg(all(target_os = "linux", not(feature = "counts")))]
+        "mapping" => mapping::measure(&args[2], &args[3], scale),
         #[cfg(feature = "counts")]
         "pins" => pins::probe(),
         "layout" => layout::run(&args[2], &args[3], scale),

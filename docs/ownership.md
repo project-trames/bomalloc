@@ -17,6 +17,24 @@ linked and continues. There is a single remover per shard, and a publisher
 never dereferences the predecessor. Detached empty segments are returned to
 the source after dropping the visitor guard.
 
+An optional growth hint keeps one exhausted lease on the final slice
+until the refill finds storage or fails. The source sees two distinct
+segments outside every directory guard. The exhausted lease pins the
+previous mapping during a residency query. Its bytes may be in use by
+other threads. The new segment belongs exclusively to the caller and
+has no initialized header yet. The hook may advise the fresh mapping.
+It has no right to read, write, unmap or retain the previous one.
+Returning false always permits normal allocation. Failure drops the
+lease before the pressure retry.
+
+An accepted hint increments a depth byte initialized before publishing
+the new segment. The source sets a maximum depth. A segment acquired
+without an accepted hint starts at zero. Depth follows the origin of
+each mapping, irrespective of which worker later acquires a lease on it.
+It does not participate in lifetime or concurrency decisions. Page runs
+and explicitly tagged growth skip the hint. Sources default to a zero
+limit, so they drop the exhausted lease before searching as usual.
+
 Directory traversal is linear in the segments visited. Lookup of a pooled
 object's segment uses a mask preserving pointer provenance. The two
 operations have different costs.

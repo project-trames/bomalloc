@@ -8,9 +8,9 @@ publish = false
 [workspace]
 
 [dependencies]
-bomalloc-ffi = { path = "../crates/bomalloc-ffi" }
+bomalloc-ffi = { path = "../crates/bomalloc-ffi", default-features = false }
 libsqlite3-sys = { version = "0.41.0", features = ["bundled"] }
-bomalloc = { path = "../crates/bomalloc" }
+bomalloc = { path = "../crates/bomalloc", default-features = false }
 mimalloc = "3.7.3"
 tikv-jemallocator = "0.8"
 tikv-jemalloc-sys = "0.8"
@@ -31,6 +31,8 @@ optional = true
 features = ["bench-internals"]
 
 [features]
+default = ["linux-thp"]
+linux-thp = ["bomalloc/linux-thp", "bomalloc-ffi/linux-thp"]
 lab = ["dep:bomalloc-core"]
 counts = ["lab", "bomalloc-core/bench-counters"]
 

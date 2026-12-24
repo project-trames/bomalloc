@@ -15,6 +15,7 @@ pub(crate) struct Header {
     pub next: AtomicPtr<Header>,
     locality: Option<u32>,
     shard: usize,
+    growth_depth: u8,
     leases: AtomicU64,
     pages: Returns,
     advising: AtomicBool,
@@ -36,6 +37,28 @@ const _: () = assert!(size_of::<Header>() <= SLICE_SIZE);
 pub(crate) struct Lease(NonNull<Slot>);
 
 impl Lease {
+    pub fn is_last(&self) -> bool {
+        let slot = self.0.as_ptr();
+        let header = base_of(slot.cast());
+        // SAFETY: the lease pins the header. Compare addresses only.
+        slot == unsafe { &raw mut (*header).slots[63] }
+    }
+
+    // SAFETY: fresh is an exclusive segment from the same arena.
+    pub unsafe fn advise_growth<S: SegmentSource>(&self, source: &S, fresh: NonNull<u8>) -> u8 {
+        // SAFETY: these fields are immutable until the lease is released.
+        let previous = unsafe { NonNull::new_unchecked(base_of(self.0.as_ptr().cast())) };
+        let header = unsafe { previous.as_ref() };
+        if header.growth_depth < S::GROWTH_LIMIT && header.locality.is_none()
+            // SAFETY: the old segment stays pinned throughout this call.
+            && unsafe { source.advise_growth(previous.cast(), fresh) }
+        {
+            header.growth_depth + 1
+        } else {
+            0
+        }
+    }
+
     #[inline(always)]
     pub fn take(&mut self, class: Class) -> *mut u8 {
         // SAFETY: a lease pins the segment and is the unique consumer.
@@ -341,7 +364,12 @@ pub(crate) struct Visit {
 
 impl Visit {
     // SAFETY: raw is a fresh allocation of SEGMENT_LAYOUT.
-    pub unsafe fn init(raw: NonNull<u8>, locality: Option<u32>, shard: usize) -> Self {
+    pub unsafe fn init(
+        raw: NonNull<u8>,
+        locality: Option<u32>,
+        shard: usize,
+        growth_depth: u8,
+    ) -> Self {
         let base = raw.cast::<Header>();
         // Build the slot array in place to keep kernel stack usage bounded.
         let p = base.as_ptr();
@@ -350,6 +378,7 @@ impl Visit {
             (&raw mut (*p).next).write(AtomicPtr::new(p));
             (&raw mut (*p).locality).write(locality);
             (&raw mut (*p).shard).write(shard);
+            (&raw mut (*p).growth_depth).write(growth_depth);
             (&raw mut (*p).leases).write(AtomicU64::new(0));
             (&raw mut (*p).pages).write(Returns::new());
             (&raw mut (*p).advising).write(AtomicBool::new(false));

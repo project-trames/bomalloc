@@ -85,6 +85,17 @@ impl Host {
 unsafe impl SegmentSource for &Host {
     const ADVISE: bool = true;
 
+    // Force an ordinary mapping after every three hints. An earlier
+    // huge page can look fully resident even after a single write.
+    #[cfg(all(target_os = "linux", feature = "linux-thp", not(miri)))]
+    const GROWTH_LIMIT: u8 = 3;
+
+    #[cfg(all(target_os = "linux", feature = "linux-thp", not(miri)))]
+    unsafe fn advise_growth(&self, previous: NonNull<u8>, fresh: NonNull<u8>) -> bool {
+        // SAFETY: segment layouts bypass both the huge and large caches.
+        unsafe { super::os::advise_growth(previous, fresh) }
+    }
+
     unsafe fn advise(&self, p: NonNull<u8>, len: usize, kind: Advice) {
         // SAFETY: ordinary segments are forwarded without a prefix.
         unsafe { (&self.inner).advise(p, len, kind) }

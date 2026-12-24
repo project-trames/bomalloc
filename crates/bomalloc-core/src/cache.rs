@@ -272,6 +272,12 @@ impl<S: SegmentSource, const N: usize> Drop for CachedSource<S, N> {
 // only selected requests. A slot remains live until every run is returned.
 unsafe impl<S: SegmentSource, const N: usize> SegmentSource for &CachedSource<S, N> {
     const ADVISE: bool = S::ADVISE;
+    const GROWTH_LIMIT: u8 = S::GROWTH_LIMIT;
+
+    unsafe fn advise_growth(&self, previous: NonNull<u8>, fresh: NonNull<u8>) -> bool {
+        // SAFETY: both segment layouts bypass the variable run cache.
+        unsafe { self.source.advise_growth(previous, fresh) }
+    }
 
     unsafe fn advise(&self, ptr: NonNull<u8>, length: usize, advice: Advice) {
         // SAFETY: the arena's highly aligned segments bypass this cache.

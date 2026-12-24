@@ -6,6 +6,7 @@ import unittest
 
 import lab
 import run
+from experiments import mapping
 
 
 class RunnerTests(unittest.TestCase):
@@ -82,6 +83,20 @@ class RunnerTests(unittest.TestCase):
 
 
 class LabTests(unittest.TestCase):
+    def test_density_does_not_count_every_page_as_a_write(self):
+        n = 32 * 63 * 512
+        touched = 5 * 63 * 512 + 27 * 63
+        point = dict(reserved=0, rss=32768, thp=0)
+        row = dict(group="mapping", case="64/fade", operations=n, writes=touched,
+                   checksum=n+touched, elapsed_ns=11, free_ns=8, combined_ns=19,
+                   points=dict(before=point, full=dict(point, reserved=64 << 20),
+                               freed=point, final=point))
+        mapping.validate(row)
+        for change in (dict(writes=n), dict(combined_ns=11), dict(counts=True),
+                       dict(points=dict(row["points"], full=dict(point, reserved=2 << 20)))):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                mapping.validate(dict(row, **change))
+
     def test_lab_rotation(self):
         order = {}
         for _, group, case, pos, mode in lab.schedule(lab.GROUPS, 12, lab.SEED):
