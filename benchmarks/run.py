@@ -2,6 +2,7 @@
 """Build, run and audit isolated comparisons. Requires Python 3.9+."""
 import argparse
 import csv
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -18,7 +19,7 @@ MICRO = {
     "small-random": [1, 4], "boundaries": [1],
     "mixed": [1, 2, 4, 8], "latency": [1, 4], "medium": [1, 4],
     "aligned": [1], "zero": [1], "resize": [1], "large": [1],
-    "large-random": [1, 4],
+    "large-random": [1, 4], "medium-random": [1, 4], "huge": [1],
 }
 TRAFFIC = {
     "remote": [1, 4], "striped": [4], "shuffled": [1, 4],
@@ -27,7 +28,7 @@ TRAFFIC = {
 APPS = {"json": [1, 4], "index": [1, 4], "tree": [1, 4], "messages": [2, 5]}
 C_ABI = {"c-hot": [1], "c-mixed": [1], "c-resize": [1], "sqlite": [1]}
 MEMORY = {"burst": [1], "pinned": [1], "fragmented": [1], "large-live": [1],
-          "idle-workers": [64]}
+          "idle-workers": [64], "idle-mixed": [16], "large-wave": [4]}
 SUITES = {"Rust allocation workloads": MICRO,
           "Ownership transfer and thread lifetime": TRAFFIC,
           "Rust applications using the global allocator": APPS,
@@ -78,6 +79,15 @@ def command(directory, allocator, case, n, scale):
     return [directory / "bomalloc-compare", allocator, case, str(n), str(scale)]
 
 
+def cpu_model():
+    if platform.system() == "Linux":
+        for line in Path("/proc/cpuinfo").read_text().splitlines():
+            key, _, name = line.partition(":")
+            if key.strip() in ("model name", "Hardware") and name.strip():
+                return name.strip()
+    return platform.processor() or platform.machine()
+
+
 def run(args):
     out = args.output
     out.mkdir(parents=True, exist_ok=True)
@@ -96,6 +106,9 @@ def run(args):
                     "--target-dir", ROOT / "target"], cwd=ROOT, check=True)
     metadata = {
         "schema": 2, "label": args.label, "os": platform.system(), "arch": platform.machine(),
+        "started_utc": datetime.now(timezone.utc).isoformat(),
+        "cpu": args.cpu or cpu_model(), "libc": platform.libc_ver(),
+        "python": platform.python_version(), "rustflags": os.getenv("RUSTFLAGS", ""),
         "os_release": platform.release(), "cpus": os.cpu_count(), "page_bytes": os.sysconf("SC_PAGE_SIZE"),
         "rustc": subprocess.check_output(["rustc", "-V"], text=True, cwd=ROOT).strip(),
         "cc": subprocess.check_output(["cc", "--version"], text=True).splitlines()[0],
@@ -118,9 +131,13 @@ def run(args):
                 print(f"{out.name} completed round {r}/{args.rounds}", flush=True)
     if digest() != source_hash or binary_hashes(directory) != metadata["binary_sha256"]:
         raise RuntimeError("allocator, workload source or binaries changed during run")
+    metadata["raw_sha256"] = hashlib.sha256((out / "raw.csv").read_bytes()).hexdigest()
+    (out / "environment.json").write_text(json.dumps(metadata, indent=2) + "\n")
 
 
 def measurements(out, meta):
+    if "raw_sha256" in meta and hashlib.sha256((out / "raw.csv").read_bytes()).hexdigest() != meta["raw_sha256"]:
+        raise ValueError("raw data hash mismatch")
     groups = {}
     observed = []
     with (out / "raw.csv").open() as raw:
@@ -131,6 +148,10 @@ def measurements(out, meta):
             groups.setdefault(key, []).append({k: int(v) for k, v in row.items()
                                                if v and k not in ("case", "allocator")})
     expected = [tuple(x) for x in meta["cases"]]
+    if not expected or len(set(expected)) != len(expected) or meta["rounds"] < 1:
+        raise ValueError("missing or duplicate cases or invalid round count")
+    if meta.get("schema") == 2 and any(x not in CASES for x in expected):
+        raise ValueError("unknown benchmark configuration")
     if meta.get("schema") == 2 and observed != list(schedule(expected, meta["rounds"], meta["seed"])):
         raise ValueError("incomplete run or unexpected allocator order")
     if len(observed) != len(expected) * len(NAMES) * meta["rounds"]:
@@ -145,8 +166,13 @@ def measurements(out, meta):
             if len({(r.get("requested"), r.get("kept")) for r in rows}) != 1:
                 raise ValueError(f"inconsistent live payload in {case}")
             for r in rows:
-                if any(r[key] <= 0 for key in POINTS):
+                if any(r.get(key, 0) <= 0 for key in POINTS):
                     raise ValueError("missing RSS measurement")
+                if meta.get("schema") == 2:
+                    if not 0 <= r.get("kept", -1) < r.get("requested", 0):
+                        raise ValueError("invalid live payload")
+                    if meta.get("os") == "Darwin" and any(r.get("fp_" + key, 0) <= 0 for key in POINTS):
+                        raise ValueError("missing physical footprint")
             continue
         if len({r["operations"] for r in rows}) != 1 or any(
                 r["operations"] <= 0 or r["elapsed_ns"] <= 0 for r in rows):
@@ -157,7 +183,8 @@ def measurements(out, meta):
         if case == "latency":
             for row in rows:
                 samples = [row[k] for k in ("p50_ns", "p95_ns", "p99_ns", "p999_ns") if k in row]
-                if samples != sorted(samples) or not samples:
+                if (not samples or samples[0] < 0 or samples != sorted(samples)
+                        or (meta.get("schema") == 2 and len(samples) != 4)):
                     raise ValueError(f"invalid percentiles in {case}/{n}")
     return groups
 
@@ -166,8 +193,9 @@ def report(out):
     meta = json.loads((out / "environment.json").read_text())
     groups = measurements(out, meta)
     title = meta.get("label") or f"{meta['os']} {meta['arch']}"
+    processes = "process" if meta["rounds"] == 1 else "processes"
     lines = [f"# {title} allocator comparison", "",
-             f"{len(meta['cases'])} cases, {meta['rounds']} fresh processes per cell, "
+             f"{len(meta['cases'])} cases, {meta['rounds']} fresh {processes} per cell, "
              f"scale {meta['scale']}. See [raw measurements](raw.csv), "
              "[environment](environment.json) and [work definitions](../../README.md).", "",
              "Tables show median elapsed nanoseconds per operation. Lower is better. "
@@ -225,10 +253,11 @@ def report(out):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--scale", type=int, default=3)
+    parser.add_argument("--scale", type=int, default=4)
     parser.add_argument("--rounds", type=int, default=8)
     parser.add_argument("--seed", type=int, default=1729)
     parser.add_argument("--label", help="machine and environment name for the report")
+    parser.add_argument("--cpu", help="processor description when the OS lacks a model label")
     parser.add_argument("--cases", nargs="+")
     parser.add_argument("--report-only", action="store_true")
     args = parser.parse_args()

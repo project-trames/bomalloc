@@ -7,7 +7,13 @@ fn measure(a: impl ops::Alloc, allocator: &str, name: &str, threads: usize, scal
     assert!(threads > 0 && scale > 0);
     if matches!(
         name,
-        "burst" | "pinned" | "fragmented" | "large-live" | "idle-workers"
+        "burst"
+            | "pinned"
+            | "fragmented"
+            | "large-live"
+            | "idle-workers"
+            | "large-wave"
+            | "idle-mixed"
     ) {
         memory::measure(a, allocator, name, threads);
         return;

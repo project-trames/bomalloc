@@ -64,6 +64,8 @@ fn trim(name: &str) {
     }
 }
 
+const LARGE: [usize; 10] = [2, 7, 4, 5, 11, 3, 10, 8, 12, 2];
+
 type Observation = (usize, usize);
 
 fn report(requested: usize, kept: usize, points: [Observation; 6]) {
@@ -81,17 +83,31 @@ fn report(requested: usize, kept: usize, points: [Observation; 6]) {
 }
 
 pub fn measure(a: impl Alloc, allocator: &str, case: &str, threads: usize) {
-    if case == "idle-workers" {
-        return idle_workers(a, allocator, threads);
+    if matches!(case, "idle-workers" | "idle-mixed" | "large-wave") {
+        let sizes = match case {
+            "large-wave" => LARGE.map(|n| n << 20).to_vec(),
+            "idle-mixed" => {
+                let mut seed = 7919_u32;
+                (0..1024)
+                    .map(|_| {
+                        seed ^= seed << 13;
+                        seed ^= seed >> 17;
+                        seed ^= seed << 5;
+                        1 + seed as usize % 4096
+                    })
+                    .collect()
+            }
+            _ => vec![64; 512],
+        };
+        return idle_workers(a, allocator, threads, &sizes);
     }
-    let large = [2, 7, 4, 5, 11, 3, 10, 8, 12, 2];
     let count = match case {
-        "large-live" => large.len(),
+        "large-live" => LARGE.len(),
         "fragmented" => 65_536,
         _ => 16_384,
     };
     let mut state = 7919_u32;
-    let mut sizes = large.into_iter();
+    let mut sizes = LARGE.into_iter();
     let mut requested = 0;
     let mut kept = 0;
     let mut live = Vec::with_capacity(count);
@@ -144,16 +160,17 @@ pub fn measure(a: impl Alloc, allocator: &str, case: &str, threads: usize) {
 
 // Keep all workers alive until the explicit trim step. Each participant
 // trims its own allocator to allow per-thread caches to cooperate.
-fn idle_workers(a: impl Alloc, allocator: &str, threads: usize) {
+fn idle_workers(a: impl Alloc, allocator: &str, threads: usize, sizes: &[usize]) {
     let gate = std::sync::Barrier::new(threads + 1);
     let (before, full, freed, idle, trimmed) = std::thread::scope(|scope| {
         for _ in 0..threads {
             scope.spawn(|| {
-                let mut live = Vec::with_capacity(512);
+                let mut live = Vec::with_capacity(sizes.len());
                 gate.wait();
                 gate.wait();
-                for _ in 0..512 {
-                    let b = Block::new(a, 64, 16);
+                for &size in sizes {
+                    let b = Block::new(a, size, 16);
+                    b.touch_pages();
                     b.touch();
                     live.push(b);
                 }
@@ -188,7 +205,7 @@ fn idle_workers(a: impl Alloc, allocator: &str, threads: usize) {
     });
     trim(allocator);
     report(
-        threads * 512 * 64,
+        threads * sizes.iter().sum::<usize>(),
         0,
         [before, full, freed, idle, trimmed, snapshot()],
     );

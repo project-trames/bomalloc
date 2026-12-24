@@ -11,7 +11,7 @@ Use an otherwise idle macOS or glibc Linux machine, Rust 1.88 or later,
 a C toolchain, make, and Python 3.9 or later.
 
 ```sh
-python3 benchmarks/run.py target/trial --rounds 8 --scale 3
+python3 benchmarks/run.py target/trial --rounds 8 --scale 4
 python3 benchmarks/run.py target/trial --report-only
 python3 benchmarks/run.py target/focus --cases hot mixed fanout sqlite pinned
 python3 -B benchmarks/test_runner.py
@@ -23,7 +23,8 @@ Within each four-round block, a randomized permutation rotates so each
 allocator runs in every position once for each case. The runner removes
 allocator configuration and preload variables, builds release binaries
 from the lockfile and records compiler, CPU count, OS release, page size,
-and binary, source and runner hashes. A missing sample, process failure,
+and binary, source, runner and raw-data hashes. Use `--cpu` to record
+a more specific processor description when the OS omits the model. A missing sample, process failure,
 different operation count or inconsistent application checksum fails the
 run. The small Python tests check rejection of damaged runs.
 
@@ -52,11 +53,13 @@ otherwise stated.
 | mixed | Same window with 32 weighted sizes from 8 B through 64 KiB |
 | latency | Same as mixed, time one replacement every 32 iterations including release of the prior occupant. Includes clock cost. A zero means below clock resolution |
 | medium | Cycle 4097 B through 128 KiB in a 128-entry window |
+| medium-random | Replace a seeded random entry in a 64-entry window. Uniform sizes from 4097 B through 1 MiB. Touch the two ends only |
 | aligned | 3000 bytes aligned to 4 KiB or 64 KiB in a 128-entry window |
 | zero | Zeroed 128 B to 64 KiB, verify and dirty one byte per 4096 B |
 | resize | 48 B, eight resizes up to 64 KiB and down to 128 B, check preservation |
 | large | 2, 3 and 4 MiB, write one byte per 4096 B, immediate release |
 | large-random | Per worker replace one of six live 1–12 MiB allocations, writing every 4096 B |
+| huge | 17, 24 and 48 MiB, write one byte per 4096 B and free immediately. All exceed bomalloc’s large cache cutoff |
 | remote / striped / shuffled | One free of a previously touched 64-byte block on another thread. Contiguous partitions, round-robin stripes or a seeded global shuffle. Allocation, shuffling and partitioning are outside timing |
 | handoff / fanout / fanin | One to one / one to four / four to one, bounded channels with batches of 64 objects of 64 bytes |
 | ring | Four workers each allocate and release a neighbor's batch |
@@ -118,12 +121,27 @@ negative final deltas.
 | burst / pinned | 16,384 objects of 4096 B, then none or one of every 64 |
 | fragmented | 65,536 seeded 1–2048 B objects, then one of every 32 |
 | large-live | Ten simultaneous 2–12 MiB mappings totaling 64 MiB, then none |
-| idle-workers | 64 workers each hold 512 objects of 64 B, free them and stay alive. The baseline follows worker startup. Each worker trims before the controller trims and workers exit |
+| idle-workers | 64 workers each hold 512 objects of 64 B, then free them |
+| idle-mixed | 16 workers each hold the same 1024 seeded sizes from 1 to 4096 B, then free them |
+| large-wave | Four workers each hold the entire large-live set (256 MiB total), then free them |
+
+For the three multi-worker memory cases the baseline follows worker
+startup. Workers stay alive through idle sampling. Each worker trims
+before the controller trims and the workers exit.
 
 Trim calls bomalloc collect, mi_collect(true), jemalloc thread-cache
 flush plus all-arena purge, or system pressure relief / malloc_trim.
 OS policies differ. On Darwin reusable pages can remain resident, so
 compare physical footprint alongside RSS.
+
+## Independent Linux run
+
+The manual [comparison workflow](../.github/workflows/compare.yml)
+runs the full eight rounds at scale four on one x86-64 Linux runner.
+It stores only the report, raw CSV and environment as a temporary
+artifact. Its CPU model and available parallelism can vary between
+jobs. Interpret the results within one job. The regular CI run uses
+one smoke round to check correctness and does not gate on timings.
 
 ## Initial measurements
 
