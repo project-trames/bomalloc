@@ -136,8 +136,8 @@ are outside this sweep.
 
 ### Large mappings
 
-The hosted heap wraps its OS source in `CachedSource<OsSource, 2>`.
-Two independent regions reuse the same 512-bit page map with 64 KiB
+The hosted heap wraps its OS source in `CachedSource<OsSource, 8>`.
+Up to eight independent regions reuse the same 512-bit page map with 64 KiB
 units. The first eight logical indices are omitted from each mapping
 because the maps are external. Each region can hold 504 units. A visitor
 reserves a run and stores the region index and logical start before
@@ -147,8 +147,18 @@ A region in use by another visitor is skipped. When all regions are
 busy, full or unavailable, the source maps the single request with
 a prefix marking its independent ownership.
 
-The limit is 63 MiB for the two regions combined, including live runs.
-Independent mappings can exceed that limit. Explicit collection releases
+The hosted cache can map up to 252 MiB, including live runs. Two regions
+can stay warm after the last large return. Each 16 MiB of active run
+capacity permits one more warm region, up to eight. As the working set
+shrinks, the returning context asks newly cold regions to reap their
+returns. A cold region also gets a request on each of its own returns.
+A request takes the visitor role from an idle region or leaves a pending
+notification for its current visitor. The visitor must consume any
+notification before exiting. No requester waits for the visitor.
+
+The live byte count affects retention only. The occupancy map determines
+whether the region is empty. A single live object can pin a cold region.
+Independent mappings can exceed the cache cap. Explicit collection releases
 empty regions and advises whole idle 512 KiB groups in nonempty regions.
 Allocation of an ordinary 2 MiB segment bypasses these regions because
 of its alignment. The global reserved-byte snapshot counts backing
@@ -161,7 +171,8 @@ when the backing limit must include all retained storage.
 `tests/loom.rs` compiles the same `src/protocol.rs` as the allocator with
 Loom atomics. It explores single and batched producers racing a drain, a reused
 inbox head, final release racing a handoff, concurrent lease drops in the
-same word, page returns sharing a word, and a prepend racing removal.
+same word, page returns sharing a word, a prepend racing removal and
+the final return notification racing a region visitor.
 It uses opaque node identities and tracked cells. It does not simulate a
 whole arena, the source, or the platform's memory manager.
 

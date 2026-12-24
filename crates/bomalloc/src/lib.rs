@@ -20,8 +20,8 @@ use std::alloc::{GlobalAlloc, Layout};
 use std::cell::RefCell;
 use std::ptr::{NonNull, null_mut};
 
-type SharedSource = &'static CachedSource<OsSource, 2>;
-static SOURCE: CachedSource<OsSource, 2> = CachedSource::new(OsSource);
+type SharedSource = &'static CachedSource<OsSource, 8>;
+static SOURCE: CachedSource<OsSource, 8> = CachedSource::with_idle_limit(OsSource, 2);
 static HEAP: Arena<SharedSource> = Arena::new(&SOURCE, usize::MAX);
 
 thread_local! {

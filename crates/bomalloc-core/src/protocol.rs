@@ -1,6 +1,6 @@
 //! Atomic transitions shared verbatim with tests/loom.rs. All non-atomic
 //! storage remains with the caller, including the producer's private link.
-use super::atomics::{AtomicPtr, AtomicU64, Ordering::*};
+use super::atomics::{AtomicPtr, AtomicU8, AtomicU64, Ordering::*};
 
 /// Slice-relative byte offsets fit in 16 bits. A count of zero encodes
 /// an empty queue, so offset zero remains available to the first block.
@@ -95,4 +95,36 @@ pub(crate) fn prepend<T>(head: &AtomicPtr<T>, node: *mut T, link: &AtomicPtr<T>)
 #[inline]
 pub(crate) fn unlink<T>(link: &AtomicPtr<T>, node: *mut T, next: *mut T) -> bool {
     link.compare_exchange(node, next, Relaxed, Relaxed).is_ok()
+}
+
+// An elastic region has one visitor. A return during a visit asks the
+// current visitor to reap it before leaving. If no visitor exists the
+// returning context becomes the visitor. No producer waits for a visitor.
+const IDLE: u8 = 0;
+const VISITING: u8 = 1;
+const REQUESTED: u8 = 2;
+
+pub(crate) fn try_visit(state: &AtomicU8) -> bool {
+    state
+        .compare_exchange(IDLE, VISITING, Acquire, Relaxed)
+        .is_ok()
+}
+
+pub(crate) fn request_reap(state: &AtomicU8) -> bool {
+    state.swap(REQUESTED, AcqRel) == IDLE
+}
+
+// Only the visitor calls this. False releases ownership. True acquires
+// every request made before the exchange and retains the visit.
+pub(crate) fn reap_again(state: &AtomicU8) -> bool {
+    if state
+        .compare_exchange(VISITING, IDLE, Release, Relaxed)
+        .is_ok()
+    {
+        false
+    } else {
+        let prior = state.swap(VISITING, Acquire);
+        debug_assert_eq!(prior, REQUESTED);
+        true
+    }
 }

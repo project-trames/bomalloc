@@ -234,3 +234,53 @@ fn two_private_chains_splice_without_losing_the_tail() {
         assert_eq!(consumed, 15);
     });
 }
+
+// A final return can either become the visitor or pass the work to a
+// running one. The exclusive collector must see every published return.
+struct Retirement {
+    state: atomics::AtomicU8,
+    pending: AtomicU64,
+    consumed: UnsafeCell<u64>,
+}
+
+impl Retirement {
+    fn finish(&self) {
+        while protocol::reap_again(&self.state) {
+            let returns = protocol::take_returns(&self.pending);
+            self.consumed.with_mut(|cell| unsafe {
+                assert_eq!(*cell & returns, 0);
+                *cell |= returns;
+            });
+        }
+    }
+
+    fn release(&self, bit: u64) {
+        protocol::return_pages(&self.pending, bit);
+        if protocol::request_reap(&self.state) {
+            self.finish();
+        }
+    }
+}
+
+#[test]
+fn final_region_returns_cannot_strand_a_deferred_retirement() {
+    loom::model(|| {
+        let state = Arc::new(Retirement {
+            state: atomics::AtomicU8::new(0),
+            pending: AtomicU64::new(0),
+            consumed: UnsafeCell::new(0),
+        });
+        assert!(protocol::try_visit(&state.state));
+        let a = state.clone();
+        let b = state.clone();
+        let first = thread::spawn(move || a.release(1));
+        let second = thread::spawn(move || b.release(2));
+        state.finish();
+        first.join().unwrap();
+        second.join().unwrap();
+        assert!(protocol::try_visit(&state.state));
+        assert_eq!(protocol::take_returns(&state.pending), 0);
+        assert_eq!(state.consumed.with(|p| unsafe { *p }), 3);
+        state.finish();
+    });
+}

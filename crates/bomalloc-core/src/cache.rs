@@ -3,9 +3,10 @@
 use core::alloc::Layout;
 use core::cell::UnsafeCell;
 use core::ptr::NonNull;
-use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 
 use crate::pages::{Map, Returns, runs};
+use crate::protocol;
 use crate::{Advice, SegmentSource};
 
 // Reuse the 512-bit map with 64 KiB units. The map reserves indices
@@ -25,13 +26,13 @@ struct Region {
 }
 
 struct Slot {
-    busy: AtomicBool,
+    busy: AtomicU8,
     returns: Returns,
     region: UnsafeCell<Region>,
 }
 
-// SAFETY: all region access is serialized by a successful try_visit.
-// Returns can only set bits for their own still-live runs.
+// SAFETY: try_visit and request_reap transfer exclusive access through
+// the same state word. Returns publish bits only for their own live runs.
 unsafe impl Sync for Slot {}
 // SAFETY: the source must support cross-context returns. Moving this
 // exclusively owned metadata does not move any backing allocation.
@@ -40,26 +41,13 @@ unsafe impl Send for Slot {}
 impl Slot {
     const fn new() -> Self {
         Self {
-            busy: AtomicBool::new(false),
+            busy: AtomicU8::new(0),
             returns: Returns::new(),
             region: UnsafeCell::new(Region {
                 base: None,
                 map: Map::new(),
             }),
         }
-    }
-
-    fn try_visit<T>(&self, visit: impl FnOnce(&mut Region) -> T) -> Option<T> {
-        self.busy
-            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
-            .ok()?;
-        // SAFETY: only one visitor can enter. This closure contains
-        // allocator operations only. A source must not unwind.
-        let region = unsafe { &mut *self.region.get() };
-        region.map.reap(&self.returns);
-        let result = visit(region);
-        self.busy.store(false, Ordering::Release);
-        Some(result)
     }
 }
 
@@ -111,16 +99,28 @@ fn padded(layout: Layout) -> (usize, Layout) {
 pub struct CachedSource<S: SegmentSource, const N: usize> {
     source: S,
     slots: [Slot; N],
+    warm: usize,
+    live_bytes: AtomicUsize,
     mapped: AtomicUsize,
 }
 
 impl<S: SegmentSource, const N: usize> CachedSource<S, N> {
     /// Construct an empty cache without acquiring backing memory.
     pub const fn new(source: S) -> Self {
+        Self::with_idle_limit(source, N)
+    }
+
+    /// Construct a cache with a limit on warm regions when all runs
+    /// are idle. Allow one more warm region per 16 MiB of active run
+    /// capacity, up to a total maximum of N. Only empty regions can
+    /// retire. A live object always pins its own region.
+    pub const fn with_idle_limit(source: S, warm: usize) -> Self {
         Self {
             source,
             slots: [const { Slot::new() }; N],
             mapped: AtomicUsize::new(0),
+            warm: if warm > N { N } else { warm },
+            live_bytes: AtomicUsize::new(0),
         }
     }
 
@@ -152,10 +152,75 @@ impl<S: SegmentSource, const N: usize> CachedSource<S, N> {
         })
     }
 
+    fn visit<T>(&self, slot: &Slot, f: impl FnOnce(&mut Region) -> T) -> Option<(T, usize)> {
+        if !protocol::try_visit(&slot.busy) {
+            return None;
+        }
+        // SAFETY: only the visitor can mutate the region. The closure
+        // does not return references to it. Sources cannot unwind.
+        let region = unsafe { &mut *slot.region.get() };
+        region.map.reap(&slot.returns);
+        let result = f(region);
+        let retired = self.finish_visit(slot);
+        Some((result, retired))
+    }
+
+    fn release_empty(&self, region: &mut Region) -> usize {
+        if !region.map.empty() {
+            return 0;
+        }
+        let Some(base) = region.base.take() else {
+            return 0;
+        };
+        region.map = Map::new();
+        // SAFETY: all runs have returned and this visitor is exclusive.
+        unsafe { self.unmap(base, REGION) };
+        REGION.size()
+    }
+
+    // SAFETY invariant: callers hold the visitor state. Each successful
+    // iteration consumes a new return notification. While this slot is
+    // busy no new runs can be issued from it.
+    fn finish_visit(&self, slot: &Slot) -> usize {
+        let mut bytes = 0;
+        while protocol::reap_again(&slot.busy) {
+            let region = unsafe { &mut *slot.region.get() };
+            region.map.reap(&slot.returns);
+            bytes += self.release_empty(region);
+        }
+        bytes
+    }
+
+    fn keep(&self, live: usize) -> usize {
+        (self.warm + live / (16 * 1024 * 1024)).min(N)
+    }
+
+    fn reclaim(&self, index: usize) {
+        let slot = &self.slots[index];
+        if protocol::request_reap(&slot.busy) {
+            self.finish_visit(slot);
+        }
+    }
+
+    fn account_return(&self, index: usize, bytes: usize) {
+        // The last downward crossing must observe every earlier return.
+        // The cutoff affects retention only. Every actual unmap still
+        // requires an exclusive visitor and an empty page map.
+        let before = self.live_bytes.fetch_sub(bytes, Ordering::AcqRel);
+        let old = self.keep(before);
+        let new = self.keep(before - bytes);
+        for i in new..old {
+            self.reclaim(i);
+        }
+        if index >= old {
+            self.reclaim(index);
+        }
+    }
+
     fn allocate_run(&self, layout: Layout) -> Option<(NonNull<u8>, Location)> {
         let count = layout.size().div_ceil(UNIT);
         for (slot, entry) in self.slots.iter().enumerate() {
-            let choice = entry.try_visit(|region| {
+            let choice = self.visit(entry, |region| {
                 let base = match region.base {
                     Some(p) => p,
                     None => *region.base.insert(self.map(REGION)?),
@@ -167,7 +232,10 @@ impl<S: SegmentSource, const N: usize> CachedSource<S, N> {
                 let ptr = unsafe { base.add((start - BIAS) * UNIT) };
                 Some((ptr, Location { slot, start }))
             });
-            if let Some(found) = choice.flatten() {
+            if let Some((Some(found), _)) = choice {
+                if self.warm < N {
+                    self.live_bytes.fetch_add(count * UNIT, Ordering::Relaxed);
+                }
                 return Some(found);
             }
         }
@@ -179,19 +247,16 @@ impl<S: SegmentSource, const N: usize> CachedSource<S, N> {
     pub fn collect(&self) -> usize {
         let mut bytes = 0;
         for slot in &self.slots {
-            slot.try_visit(|region| {
-                let Some(base) = region.base else { return };
-                if region.map.empty() {
-                    region.base = None;
-                    region.map = Map::new();
-                    // SAFETY: all runs have returned and no visitor can
-                    // allocate from this region until the guard releases.
-                    unsafe { self.unmap(base, REGION) };
-                    bytes += REGION.size();
-                } else {
+            let result = self.visit(slot, |region| {
+                let released = self.release_empty(region);
+                if let Some(base) = region.base {
                     region.advise(base, &self.source, Advice::Discard);
                 }
+                released
             });
+            if let Some((released, late)) = result {
+                bytes += released + late;
+            }
         }
         bytes
     }
@@ -238,9 +303,13 @@ unsafe impl<S: SegmentSource, const N: usize> SegmentSource for &CachedSource<S,
             unsafe { self.unmap(base, actual) };
         } else {
             // No accesses to the block or its prefix after publication.
-            self.slots[location.slot]
-                .returns
+            let slot = &self.slots[location.slot];
+            slot.returns
                 .publish(location.start, actual.size().div_ceil(UNIT));
+            // Slot metadata is external to the potentially retired mapping.
+            if self.warm < N {
+                self.account_return(location.slot, actual.size().div_ceil(UNIT) * UNIT);
+            }
         }
     }
 }

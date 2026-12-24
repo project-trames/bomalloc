@@ -13,6 +13,7 @@ const REGION: usize = 63 * MIB / 2;
 struct Limited {
     backing: Backing,
     largest: usize,
+    pause: Option<std::sync::Barrier>,
     discards: AtomicUsize,
     reuses: AtomicUsize,
 }
@@ -22,6 +23,7 @@ impl Limited {
         Self {
             backing: Backing::default(),
             largest,
+            pause: None,
             discards: AtomicUsize::new(0),
             reuses: AtomicUsize::new(0),
         }
@@ -50,6 +52,10 @@ unsafe impl SegmentSource for &Limited {
         match kind {
             Advice::Discard => {
                 self.discards.fetch_add(n, Ordering::Relaxed);
+                if let Some(gate) = &self.pause {
+                    gate.wait();
+                    gate.wait();
+                }
                 unsafe { p.as_ptr().write_bytes(0x99, n) };
             }
             Advice::Reuse => {
@@ -147,4 +153,84 @@ fn idle_groups_can_be_reused_without_discarding_a_live_neighbor() {
     assert_eq!(cache.reserved(), SEGMENT_SIZE);
     unsafe { arena.deallocate(p, tiny) };
     assert_eq!(arena.collect(), SEGMENT_SIZE);
+}
+
+#[test]
+fn falling_live_capacity_retires_idle_regions_in_other_slots() {
+    let backing = Backing::default();
+    let cache = CachedSource::<_, 4>::with_idle_limit(&backing, 1);
+    let arena = Arena::new(&cache, 64 * MIB);
+    let l = Layout::from_size_align(16 * MIB, 16).unwrap();
+    let count = if cfg!(miri) { 2 } else { 4 };
+    let mut blocks: Vec<_> = (0..count).map(|_| arena.try_alloc(l).unwrap()).collect();
+    assert_eq!(cache.reserved(), REGION * count);
+    unsafe { arena.deallocate(blocks.pop().unwrap(), l) };
+    // There is still room for the newly idle slot inside the warm budget.
+    assert_eq!(cache.reserved(), REGION * count);
+    for p in blocks.into_iter().rev() {
+        unsafe { arena.deallocate(p, l) };
+    }
+    assert_eq!(cache.reserved(), REGION);
+    assert_eq!(arena.reserved(), 0);
+    assert_eq!(cache.collect(), REGION);
+}
+
+#[test]
+fn release_racing_discard_hands_off_the_final_unmap() {
+    let source = Limited {
+        pause: Some(std::sync::Barrier::new(2)),
+        ..Limited::new(REGION)
+    };
+    let cache = CachedSource::<_, 1>::with_idle_limit(&source, 0);
+    let arena = Arena::new(&cache, 4 * MIB);
+    let l = Layout::from_size_align(MIB + 31, 16).unwrap();
+    let first = arena.try_alloc(l).unwrap();
+    let pin = arena.try_alloc(l).unwrap();
+    unsafe { arena.deallocate(first, l) };
+    let gate = source.pause.as_ref().unwrap();
+    thread::scope(|s| {
+        let trimming = s.spawn(|| cache.collect());
+        gate.wait();
+        unsafe { arena.deallocate(pin, l) };
+        let held = cache.reserved();
+        gate.wait();
+        assert_eq!(trimming.join().unwrap(), REGION);
+        assert_eq!(held, REGION);
+    });
+    assert_eq!(cache.reserved(), 0);
+    assert_eq!(arena.reserved(), 0);
+}
+
+#[test]
+fn simultaneous_cross_thread_frees_reach_the_idle_limit() {
+    let backing = Backing::default();
+    let cache = CachedSource::<_, 3>::with_idle_limit(&backing, 0);
+    let arena = Arena::new(&cache, 128 * MIB);
+    let l = Layout::from_size_align(5 * MIB, 4096).unwrap();
+    let workers = if cfg!(miri) { 2 } else { 6 };
+    for _ in 0..if cfg!(miri) { 1 } else { 32 } {
+        let groups: Vec<Vec<_>> = (0..workers)
+            .map(|_| {
+                (0..3)
+                    .map(|_| Owned::new(arena.try_alloc(l).unwrap(), l))
+                    .collect()
+            })
+            .collect();
+        let barrier = std::sync::Barrier::new(workers);
+        thread::scope(|s| {
+            for group in groups {
+                let barrier = &barrier;
+                let arena = &arena;
+                s.spawn(move || {
+                    barrier.wait();
+                    for obj in group {
+                        let (ptr, layout) = obj.into_parts();
+                        unsafe { arena.deallocate(ptr, layout) };
+                    }
+                });
+            }
+        });
+        assert_eq!(cache.reserved(), 0);
+        assert_eq!(arena.reserved(), 0);
+    }
 }
