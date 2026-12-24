@@ -128,14 +128,14 @@ fn stricter_page_alignment_and_shrinks_bypass_incompatible_bins() {
 
 #[test]
 fn hot_bins_share_a_bounded_growth_budget_and_reopen_after_flush() {
-    // Each list has one guaranteed entry, then shares 1011 KiB. A
-    // single list can grow to 64 items or 256 KiB, whichever comes first.
+    // Each list has one guaranteed entry, then shares 1011 KiB.
+    // Page-sized blocks and above stop at 256 KiB per list.
     let backing = Backing::default();
     let arena = Arena::new(&backing, 8 * SEGMENT_SIZE);
     let mut local = arena.local_buffered();
     for _ in 0..2 {
         let mut extra = 1011 * 1024;
-        for size in [64, 65536, 61440, 57344, 53248, 49152, 45056, 40960] {
+        for size in [4096, 65536, 61440, 57344, 53248, 49152, 45056, 40960] {
             let l = Layout::from_size_align(size, 16).unwrap();
             let cap = 64.min(256 * 1024 / size).min(1 + extra / size);
             extra -= (cap - 1) * size;
@@ -159,5 +159,71 @@ fn hot_bins_share_a_bounded_growth_budget_and_reopen_after_flush() {
         local.flush();
         arena.collect();
         assert_eq!(arena.reserved(), 0);
+    }
+}
+
+#[test]
+fn warm_bin_does_not_extend_a_deep_run_into_an_unrelated_segment() {
+    let backing = Backing::default();
+    let arena = Arena::new(&backing, SEGMENT_SIZE * 2);
+    let layout = Layout::from_size_align(64, 16).unwrap();
+    let mut local = arena.local_buffered();
+    // Train the bin first so a check only at high water would miss this.
+    let first: Vec<_> = (0..128).map(|_| local.try_alloc(layout).unwrap()).collect();
+    for p in first {
+        unsafe { local.deallocate(p, layout) }
+    }
+    let repeated: Vec<_> = (0..128).map(|_| local.try_alloc(layout).unwrap()).collect();
+    for &p in &repeated[..64] {
+        unsafe { local.deallocate(p, layout) }
+    }
+    let mut producer = arena.local();
+    producer.set_locality(Some(1));
+    let other: Vec<_> = (0..16)
+        .map(|_| producer.try_alloc(layout).unwrap())
+        .collect();
+    drop(producer);
+    assert_eq!(arena.reserved(), 2 * SEGMENT_SIZE);
+    for p in other {
+        unsafe { local.deallocate(p, layout) }
+    }
+    // The foreign batch must be publishable without flushing the hot local.
+    let bytes = arena.collect();
+    for &p in &repeated[64..] {
+        unsafe { local.deallocate(p, layout) }
+    }
+    drop(local);
+    arena.collect();
+    assert_eq!(arena.reserved(), 0);
+    assert_eq!(bytes, SEGMENT_SIZE);
+}
+
+// Cover the largest possible signed balance and both limits. Miri runs
+// the shorter warm-bin test above, including the 64-entry transition.
+#[cfg(not(miri))]
+#[test]
+fn dense_returns_are_reused_up_to_the_byte_limit() {
+    let backing = Backing::default();
+    let arena = Arena::new(&backing, 2 * SEGMENT_SIZE);
+    for (size, limit) in [(16, 512), (512, 512), (1024, 64)] {
+        let layout = Layout::from_size_align(size, 16).unwrap();
+        let count = limit * 1024 / size;
+        let mut local = arena.local_buffered();
+        let entries: Vec<_> = (0..=count)
+            .map(|_| local.try_alloc(layout).unwrap())
+            .collect();
+        for &p in &entries {
+            unsafe { local.deallocate(p, layout) };
+        }
+        for _ in 0..2 {
+            for &p in entries[..count].iter().rev() {
+                assert_eq!(local.try_alloc(layout), Some(p));
+            }
+            for &p in &entries[..count] {
+                unsafe { local.deallocate(p, layout) };
+            }
+        }
+        local.flush();
+        assert_eq!(arena.collect(), SEGMENT_SIZE);
     }
 }

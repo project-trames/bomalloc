@@ -102,9 +102,21 @@ small class costs 49 KiB. One run of each supported length costs another
 540 KiB. Only when an open list fills does it claim an extra slot from
 the shared 1011 KiB budget. The charge uses stride or run capacity. The
 ordinary hit path changes neither the budget nor the list limit.
-Each list stops growing at 64 items or 256 KiB. A flush resets the
-budget and closes the lists. This caps buffered object capacity at
-1600 KiB per context. A few blocks can still pin many mappings.
+The first 64 entries may span unrelated segments. Beyond 64, the
+incoming block must share the segment of the current head, including
+when a previously full list refills. By induction entry 64 and all
+subsequent entries occupy one segment. The extension cannot pin another
+segment. Classes that fit 64 blocks in one slice can grow to 512 KiB,
+other lists stop at 64 items or 256 KiB, whichever comes first. A flush
+resets the budget and closes the lists.
+This caps buffered object capacity at 1600 KiB per context. A few
+blocks can still pin many mappings.
+
+The signed room count equals the smaller of capacity and 64, minus
+the number of cached blocks. A positive value permits an ordinary
+push. Zero or a negative value takes the overflow path, where checking
+the head's segment and charging new capacity are safe. The minimum
+stride bounds the negative magnitude at 32,704.
 
 Flushing, dropping, automatic collection and the retry on allocation
 failure publish private lists through the original return words or page map.

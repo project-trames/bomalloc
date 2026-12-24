@@ -147,13 +147,23 @@ impl Drop for Pending {
     }
 }
 
+// The first 64 entries may come from unrelated segments. An extension
+// must stay in the segment of entry 64, including when refilling a bin
+// that grew in an earlier burst. Keep the fast path to one signed test.
+const BASE_DEPTH: usize = 64;
+const SMALL_LIMIT: usize = 512 * 1024;
+const OTHER_LIMIT: usize = 256 * 1024;
+const _: () = assert!(SMALL_LIMIT / crate::class::MIN - BASE_DEPTH <= i16::MAX as usize);
+
 // A bin lends out storage without changing its original slice accounting.
 // The segment stays pinned, even when every block came from a different
 // owner. Start closed so pure consumers publish instead of retaining.
 pub(crate) struct Bin {
     first: *mut u8,
-    room: u8,
-    depth: u8,
+    // min(capacity, BASE_DEPTH) minus the number of cached objects.
+    // A negative balance counts the entries in the extension.
+    room: i16,
+    capacity: u16,
     // Capacity per block. Also sufficient to route a flush.
     bytes: u32,
 }
@@ -163,7 +173,7 @@ impl Bin {
         Self {
             first: core::ptr::null_mut(),
             room: 0,
-            depth: 0,
+            capacity: 0,
             bytes: 0,
         }
     }
@@ -179,9 +189,9 @@ impl Bin {
         } else {
             // Tagged contexts use their leases and batches directly. This
             // avoids checking a segment tag on every buffered return.
-            if self.depth == 0 && locality.is_none() {
+            if self.capacity == 0 && locality.is_none() {
                 self.room = 1;
-                self.depth = 1;
+                self.capacity = 1;
                 self.bytes = bytes;
             }
             None
@@ -192,7 +202,7 @@ impl Bin {
     // to this bin's small class or exact page count. Success consumes p.
     #[inline(always)]
     pub unsafe fn put(&mut self, p: *mut u8) -> bool {
-        if self.room == 0 {
+        if self.room <= 0 {
             return false;
         }
         unsafe { p.cast::<*mut u8>().write(self.first) };
@@ -206,16 +216,29 @@ impl Bin {
     // Grow by one slot at high water, without charging on ordinary hits.
     #[inline]
     pub unsafe fn grow(&mut self, p: *mut u8, budget: &mut usize) -> bool {
-        debug_assert_eq!(self.room, 0);
-        if self.depth == 0 || self.depth >= 64 {
+        debug_assert!(self.room <= 0);
+        let capacity = self.capacity as usize;
+        if capacity == 0 {
             return false;
         }
+        let extending = capacity >= BASE_DEPTH;
         let bytes = self.bytes as usize;
-        if *budget < bytes || (self.depth as usize + 1) * bytes > 256 * 1024 {
+        if extending && (bytes > SLICE_SIZE / BASE_DEPTH || base_of(self.first) != base_of(p)) {
             return false;
         }
-        *budget -= bytes;
-        self.depth += 1;
+        // While refilling a previously paid-for extension, only room
+        // changes. An ordinary bin reaches this point only when full.
+        if !extending || BASE_DEPTH + self.room.unsigned_abs() as usize == capacity {
+            let limit = if extending { SMALL_LIMIT } else { OTHER_LIMIT };
+            if *budget < bytes || (capacity + 1) * bytes > limit {
+                return false;
+            }
+            *budget -= bytes;
+            self.capacity += 1;
+        }
+        if extending {
+            self.room -= 1;
+        }
         // SAFETY: ownership transfers into the newly reserved slot.
         unsafe { p.cast::<*mut u8>().write(self.first) };
         self.first = p;
@@ -235,7 +258,7 @@ impl Bin {
             }
         }
         self.room = 0;
-        self.depth = 0;
+        self.capacity = 0;
     }
 }
 
