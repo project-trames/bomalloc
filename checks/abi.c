@@ -9,6 +9,29 @@ static void *consume(void *p) {
     return NULL;
 }
 
+static void resize_across_classes(void) {
+    static const size_t lengths[] = {
+        16, 4080, 4081, 4096, 4368, 4592, 4593, 8192, 65520, 65521,
+        131056, 131057, 65521, 4096, 4095, 17
+    };
+    unsigned char *p = NULL;
+    size_t old = 0;
+    for (size_t i = 0; i < sizeof(lengths) / sizeof(lengths[0]); ++i) {
+        const size_t next = lengths[i];
+        p = bo_realloc(p, next);
+        assert(p && ((uintptr_t)p & 15) == 0);
+        assert(bo_malloc_usable_size(p) == next);
+        for (size_t j = 0; j < old && j < next; ++j)
+            assert(p[j] == (unsigned char)(i + j));
+        for (size_t j = 0; j < next; ++j)
+            p[j] = (unsigned char)(i + 1 + j);
+        assert(!bo_realloc(p, SIZE_MAX));
+        assert(bo_malloc_usable_size(p) == next);
+        old = next;
+    }
+    bo_free(p);
+}
+
 int main(void) {
     assert(bo_allocator_abi_version() == BO_ALLOCATOR_ABI_VERSION);
     assert(bo_allocator_initialize() == BO_OK);
@@ -35,6 +58,7 @@ int main(void) {
     assert(!pthread_create(&worker, NULL, consume, p));
     assert(!pthread_join(worker, NULL));
     bo_thread_set_locality(-1);
+    resize_across_classes();
     p = bo_calloc(4096, 2);
     assert(p);
     for (int i = 0; i < 8192; ++i) assert(!((unsigned char *)p)[i]);

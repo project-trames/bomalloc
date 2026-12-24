@@ -3,7 +3,7 @@ use core::ptr::NonNull;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::SEGMENT_SIZE;
-use crate::class::{CLASSES, Class, Route, route};
+use crate::class::{BINS, CLASSES, Class, Route, STRIDES, bin, route};
 use crate::directory::Directory;
 use crate::segment::{self, AdviceList, Lease, Visit};
 
@@ -310,18 +310,9 @@ impl<S: SegmentSource> Drop for Arena<S> {
     }
 }
 
-const MAX_PAGES: usize = 16;
-// Each size class and run length can open a single slot on demand.
-// Share the rest of the capacity across lists which actually fill up.
-// These account for object bytes only, not whole pinned segments.
-const EXTRA: usize = {
-    let pages = (MAX_PAGES * (MAX_PAGES + 1) / 2 - 1) * crate::PAGE_SIZE;
-    1600 * 1024 - crate::class::ONE_PER_CLASS - pages
-};
-// Page bins cover lengths 2..=16. A one-page request with alignment at
-// most PAGE_SIZE always uses a small class. Higher alignments bypass bins.
-const BINS: usize = CLASSES + MAX_PAGES - 1;
-const _: () = assert!(MAX_PAGES * crate::PAGE_SIZE <= u32::MAX as usize);
+// Reserve a first slot in every small class and in page bins through
+// 64 KiB. Larger page bins must pay for their first slot, too.
+const EXTRA: usize = 1600 * 1024 - crate::class::GUARANTEED_BYTES;
 
 /// Context with a fixed set of private return bins. Construct one with
 /// [`Arena::local_buffered`]. Plain locals omit this storage entirely.
@@ -410,37 +401,36 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
         if layout.size() == 0 {
             return None;
         }
-        match route(layout) {
-            Route::Small(class) => {
-                if N != 0 {
-                    if let Some(ptr) =
-                        self.bins[class.index].take(class.stride as u32, self.locality)
-                    {
-                        #[cfg(feature = "bench-counters")]
-                        crate::inspect::REUSED.fetch_add(1, Ordering::Relaxed);
-                        return Some(ptr);
-                    }
-                    return self.refill_small(class, layout);
-                }
-                self.take_small(class, layout)
-            }
-            Route::Pages { count, align: 1 } if N != 0 && count <= MAX_PAGES => {
-                if let Some(ptr) = self.bins[CLASSES + count - 2]
-                    .take((count * crate::PAGE_SIZE) as u32, self.locality)
+        if N != 0 {
+            if let Some(index) = bin(layout) {
+                if let Some(ptr) =
+                    self.bins[index].take(STRIDES[index], self.locality, &mut self.budget)
                 {
+                    #[cfg(feature = "bench-counters")]
+                    if index < CLASSES {
+                        crate::inspect::REUSED.fetch_add(1, Ordering::Relaxed);
+                    }
                     return Some(ptr);
                 }
-                self.miss(layout)
             }
-            _ => self.miss(layout),
+            return self.refill_buffered(layout);
         }
+        self.unbuffered(layout)
     }
 
-    // Keep the lease path inline for a plain local and out of the
-    // buffered fast path. The same split is used for a full return bin.
+    // Keep lease and page replenishment off the short buffered hit path.
+    // An unbuffered local can take from its lease directly in the caller.
     #[inline(never)]
-    fn refill_small(&mut self, class: Class, layout: Layout) -> Option<NonNull<u8>> {
-        self.take_small(class, layout)
+    fn refill_buffered(&mut self, layout: Layout) -> Option<NonNull<u8>> {
+        self.unbuffered(layout)
+    }
+
+    #[inline(always)]
+    fn unbuffered(&mut self, layout: Layout) -> Option<NonNull<u8>> {
+        match route(layout) {
+            Route::Small(class) => self.take_small(class, layout),
+            _ => self.miss(layout),
+        }
     }
 
     #[inline(always)]
@@ -590,48 +580,42 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
     /// not be the same, but the arena must match.
     #[inline(always)]
     pub unsafe fn deallocate(&mut self, ptr: NonNull<u8>, layout: Layout) {
-        match route(layout) {
-            Route::Small(class) => {
-                if N != 0 {
-                    // SAFETY: the original layout determines the same stride
-                    // at every use of this bin, including stricter alignments.
-                    if unsafe { self.bins[class.index].put(ptr.as_ptr()) } {
-                        #[cfg(feature = "bench-counters")]
+        if N != 0 {
+            if let Some(index) = bin(layout) {
+                // SAFETY: all members of a bin have identical strides and
+                // can satisfy every supported alignment in that bin.
+                if unsafe { self.bins[index].put(ptr.as_ptr()) } {
+                    #[cfg(feature = "bench-counters")]
+                    if index < CLASSES {
                         crate::inspect::LOCAL.fetch_add(1, Ordering::Relaxed);
-                        return;
                     }
-                    return unsafe { self.return_small_full(ptr, class) };
-                }
-                unsafe { self.return_small(ptr, class) };
-            }
-            Route::Pages { count, align: 1 } if N != 0 && count <= MAX_PAGES => {
-                // SAFETY: only page-aligned runs with this exact page
-                // count and no larger alignment can enter this bin.
-                if unsafe { self.bins[CLASSES + count - 2].put(ptr.as_ptr()) } {
                     return;
                 }
-                unsafe { self.return_page_full(ptr, layout, count) };
+                return unsafe { self.return_full(ptr, layout, index) };
             }
-            _ => unsafe { self.return_non_small(ptr, layout) },
+            return unsafe { self.return_non_small(ptr, layout) };
         }
+        unsafe { self.return_unbuffered(ptr, layout) };
     }
 
     #[inline(never)]
-    unsafe fn return_page_full(&mut self, ptr: NonNull<u8>, layout: Layout, count: usize) {
-        // SAFETY: the failed put established the exact size of this bin.
-        if !unsafe { self.bins[CLASSES + count - 2].grow(ptr.as_ptr(), &mut self.budget) } {
-            unsafe { self.return_non_small(ptr, layout) };
-        }
-    }
-
-    #[inline(never)]
-    unsafe fn return_small_full(&mut self, ptr: NonNull<u8>, class: Class) {
-        // SAFETY: this live block has the same stride as every bin entry.
-        if !unsafe { self.bins[class.index].grow(ptr.as_ptr(), &mut self.budget) } {
-            unsafe { self.return_small(ptr, class) };
-        } else {
+    unsafe fn return_full(&mut self, ptr: NonNull<u8>, layout: Layout, index: usize) {
+        // SAFETY: this exact bin just rejected the original block.
+        if unsafe { self.bins[index].grow(ptr.as_ptr(), &mut self.budget) } {
             #[cfg(feature = "bench-counters")]
-            crate::inspect::LOCAL.fetch_add(1, Ordering::Relaxed);
+            if index < CLASSES {
+                crate::inspect::LOCAL.fetch_add(1, Ordering::Relaxed);
+            }
+            return;
+        }
+        unsafe { self.return_unbuffered(ptr, layout) };
+    }
+
+    #[inline(always)]
+    unsafe fn return_unbuffered(&mut self, ptr: NonNull<u8>, layout: Layout) {
+        match route(layout) {
+            Route::Small(class) => unsafe { self.return_small(ptr, class) },
+            _ => unsafe { self.return_non_small(ptr, layout) },
         }
     }
 

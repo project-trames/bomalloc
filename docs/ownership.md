@@ -84,7 +84,7 @@ without flushing still retains its leases.
 
 ## Buffered reuse
 
-`Arena::local_buffered()` adds 48 small and 15 page-run lists. Each list
+`Arena::local_buffered()` adds 49 small and 31 page-run lists. Each list
 opens only on its first allocation, so a pure consumer never holds a
 size-class cache of other workers' objects. An open list receives local
 or foreign returns before the lease path. An object in this list still
@@ -97,11 +97,20 @@ guarantees the required alignment. For page runs the count must match
 and requested alignment must be at most 4096. A one-page request with
 larger alignment bypasses the lists even if its size is a single byte.
 The private link occupies the first word of an idle allocation. Each
-list starts with room for one block once opened. One block in every
-small class costs 49 KiB. One run of each supported length costs another
-540 KiB. Only when an open list fills does it claim an extra slot from
-the shared 1011 KiB budget. The charge uses stride or run capacity. The
-ordinary hit path changes neither the budget nor the list limit.
+list starts with room for one block once opened. Seven blocks of the
+largest small class (4608 B) fit in a slice. Requests just above 4 KiB
+with alignment above 512 B go to the page allocator. The hot path uses
+an 8 KiB table with one byte for every 16-byte size step up to 128 KiB.
+The last size step in each bin gives its exact stride. A separate test
+checks every size and power-of-two alignment against the full routing
+logic, including the transitions to pages and unbuffered sizes.
+
+One block in every small class costs 53.5 KiB. One run for each length
+from two through sixteen pages costs 540 KiB. The remaining 1006.5 KiB
+is shared by further entries and by every slot in lists for 17 to 32
+pages. If there is insufficient capacity, the list can stay closed.
+The charge uses stride or run capacity. The ordinary hit path changes
+neither the budget nor the list limit.
 The first 64 entries may span unrelated segments. Beyond 64, the
 incoming block must share the segment of the current head, including
 when a previously full list refills. By induction entry 64 and all

@@ -70,10 +70,38 @@ fn tiny_high_alignments_and_direct_charging() {
 }
 
 #[test]
-fn four_kib_plus_one_packs_into_two_pages() {
+fn seven_header_bearing_pages_fit_each_slice_without_overlapping() {
     let backing = Backing::default();
     let arena = Arena::new(&backing, SEGMENT_SIZE);
-    let l = layout(PAGE_SIZE + 1, 1);
+    let l = layout(4368, 16);
+    let mut owner = arena.local();
+    let mut blocks = Vec::new();
+    for i in 0..(SEGMENT_SIZE / SLICE_SIZE - 1) * 7 {
+        let p = owner.try_alloc(l).unwrap();
+        assert_eq!(p.as_ptr().addr() % SLICE_SIZE, i % 7 * 4608);
+        unsafe {
+            p.as_ptr().write(i as u8);
+            p.as_ptr().add(l.size() - 1).write(!(i as u8));
+        }
+        blocks.push(p);
+    }
+    assert!(owner.try_alloc(l).is_none());
+    for (i, p) in blocks.into_iter().enumerate() {
+        unsafe {
+            assert_eq!(p.as_ptr().read(), i as u8);
+            assert_eq!(p.as_ptr().add(l.size() - 1).read(), !(i as u8));
+            arena.deallocate(p, l);
+        }
+    }
+    owner.flush();
+    assert_eq!(arena.collect(), SEGMENT_SIZE);
+}
+
+#[test]
+fn four_kib_plus_one_with_page_alignment_uses_two_pages() {
+    let backing = Backing::default();
+    let arena = Arena::new(&backing, SEGMENT_SIZE);
+    let l = layout(PAGE_SIZE + 1, PAGE_SIZE);
     let mut live = Vec::new();
     for _ in 0..(SEGMENT_SIZE - SLICE_SIZE) / (2 * PAGE_SIZE) {
         live.push(arena.try_alloc(l).unwrap());

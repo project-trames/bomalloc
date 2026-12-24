@@ -8,7 +8,7 @@ use support::Backing;
 fn partial_masks_pin_the_segment_until_flush_or_drop() {
     let backing = Backing::default();
     let arena = Arena::new(&backing, SEGMENT_SIZE);
-    for size in [16, 1000, 1536, 2048, 4096] {
+    for size in [16, 1000, 1536, 2048, 4096, 4608] {
         let layout = Layout::from_size_align(size, 16).unwrap();
         let bound = (16384 / size).min(16);
         for count in [1, bound - 1, bound, bound + 1] {
@@ -75,11 +75,11 @@ fn shuffled_returns_cover_every_class_and_partial_bitmap_word() {
     let arena = Arena::new(&backing, SEGMENT_SIZE);
     let mut stride = 16usize;
     let mut classes = 0;
-    while stride <= 4096 {
+    while stride <= 4608 {
         let next = stride + (1 << stride.ilog2()).max(128) / 8;
         let capacity = SLICE_SIZE / stride;
         classes += 1;
-        if cfg!(miri) && !matches!(stride, 16 | 144 | 480 | 512 | 4096) {
+        if cfg!(miri) && !matches!(stride, 16 | 144 | 480 | 512 | 4096 | 4608) {
             stride = next;
             continue;
         }
@@ -128,5 +128,5 @@ fn shuffled_returns_cover_every_class_and_partial_bitmap_word() {
         assert_eq!(arena.collect(), SEGMENT_SIZE);
         stride = next;
     }
-    assert_eq!(classes, 48);
+    assert_eq!(classes, 49);
 }

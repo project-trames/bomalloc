@@ -5,7 +5,14 @@ use std::alloc::{GlobalAlloc, Layout};
 
 #[test]
 fn returns_recover_the_backing_for_headers_links_and_larger_reuse() {
-    for (size, capacity) in [(1, 16), (56, 64), (129, 144), (4097, 8192)] {
+    for (size, capacity) in [
+        (1, 16),
+        (56, 64),
+        (129, 144),
+        (4097, 4608),
+        (4609, 8192),
+        (65537, 69632),
+    ] {
         let l = Layout::from_size_align(size, 8).unwrap();
         let full = Layout::from_size_align(capacity, 8).unwrap();
         unsafe {

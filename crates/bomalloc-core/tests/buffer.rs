@@ -14,7 +14,10 @@ fn same_bin_reuse_covers_the_whole_new_layout() {
         (1, 16, 16),
         (17, 32, 32),
         (4095, 4096, 4096),
-        (4097, 8192, 4096),
+        (4097, 4608, 512),
+        (4609, 8192, 4096),
+        (65537, 69632, 4096),
+        (126977, 131072, 4096),
         (61441, 65536, 4096),
     ] {
         let small = Layout::from_size_align(a, 1).unwrap();
@@ -128,13 +131,13 @@ fn stricter_page_alignment_and_shrinks_bypass_incompatible_bins() {
 
 #[test]
 fn hot_bins_share_a_bounded_growth_budget_and_reopen_after_flush() {
-    // Each list has one guaranteed entry, then shares 1011 KiB.
+    // Bins up to 64 KiB have one guaranteed entry, then share the rest.
     // Page-sized blocks and above stop at 256 KiB per list.
     let backing = Backing::default();
     let arena = Arena::new(&backing, 8 * SEGMENT_SIZE);
     let mut local = arena.local_buffered();
     for _ in 0..2 {
-        let mut extra = 1011 * 1024;
+        let mut extra = 1011 * 1024 - 4608;
         for size in [4096, 65536, 61440, 57344, 53248, 49152, 45056, 40960] {
             let l = Layout::from_size_align(size, 16).unwrap();
             let cap = 64.min(256 * 1024 / size).min(1 + extra / size);
@@ -156,6 +159,35 @@ fn hot_bins_share_a_bounded_growth_budget_and_reopen_after_flush() {
             }
         }
         assert!(extra < 40960);
+        local.flush();
+        arena.collect();
+        assert_eq!(arena.reserved(), 0);
+    }
+}
+
+#[test]
+fn large_bins_pay_for_first_slot_and_release_the_budget_on_flush() {
+    let backing = Backing::default();
+    let arena = Arena::new(&backing, 4 * SEGMENT_SIZE);
+    let mut local = arena.local_buffered();
+    for _ in 0..2 {
+        let mut available = 1011 * 1024 - 4608;
+        let mut expected = 0;
+        for pages in (17..=32).rev() {
+            let bytes = pages * 4096;
+            let layout = Layout::from_size_align(bytes, 4096).unwrap();
+            let p = local.try_alloc(layout).unwrap();
+            unsafe { local.deallocate(p, layout) };
+            if available >= bytes {
+                available -= bytes;
+                expected += bytes;
+            }
+        }
+        assert!(available < 17 * 4096);
+        assert_eq!(arena.collect(), 0);
+        #[cfg(feature = "bench-internals")]
+        assert_eq!(local.inspect_bins(|_| {}), (expected, expected));
+        assert!(expected <= 1011 * 1024 - 4608);
         local.flush();
         arena.collect();
         assert_eq!(arena.reserved(), 0);

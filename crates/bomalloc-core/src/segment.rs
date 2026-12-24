@@ -213,7 +213,12 @@ impl Bin {
     }
 
     #[inline(always)]
-    pub fn take(&mut self, bytes: u32, locality: Option<u32>) -> Option<NonNull<u8>> {
+    pub fn take(
+        &mut self,
+        bytes: u32,
+        locality: Option<u32>,
+        budget: &mut usize,
+    ) -> Option<NonNull<u8>> {
         if let Some(ptr) = NonNull::new(self.first) {
             debug_assert_eq!(bytes, self.bytes);
             // SAFETY: put initialized the link. We own every cached block.
@@ -224,12 +229,25 @@ impl Bin {
             // Tagged contexts use their leases and batches directly. This
             // avoids checking a segment tag on every buffered return.
             if self.capacity == 0 && locality.is_none() {
-                self.room = 1;
-                self.capacity = 1;
-                self.bytes = bytes;
+                self.open(bytes, budget);
             }
             None
         }
+    }
+
+    #[inline(never)]
+    fn open(&mut self, bytes: u32, budget: &mut usize) {
+        // The first entry of a large run is charged to the same pool
+        // as all subsequent growth. A miss can always bypass a closed bin.
+        if bytes as usize > crate::class::GUARANTEED_LIMIT {
+            if *budget < bytes as usize {
+                return;
+            }
+            *budget -= bytes as usize;
+        }
+        self.room = 1;
+        self.capacity = 1;
+        self.bytes = bytes;
     }
 
     // SAFETY: p is live, uniquely owned, pointer-aligned and belongs
@@ -285,7 +303,7 @@ impl Bin {
             // matching small class or page length can have entered here.
             self.first = unsafe { ptr.cast::<*mut u8>().read() };
             let size = self.bytes as usize;
-            if size <= PAGE_SIZE {
+            if size <= crate::class::MAX_SMALL {
                 unsafe { return_small(ptr.as_ptr(), size) };
             } else {
                 unsafe { return_pages(ptr.as_ptr(), size / PAGE_SIZE) };

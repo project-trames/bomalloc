@@ -18,8 +18,9 @@ pressure. The explicit `Arena::new(OsSource, limit)` interface supports
 independent limits. Allocation during TLS teardown uses the same arena.
 
 The hosted allocator uses `Arena::local_buffered()`. This adds bounded
-free lists for size classes and ordinary page runs up to 64 KiB. They
-grow on demand within 1600 KiB of object capacity per thread. A few objects
+free lists for size classes and ordinary page runs up to 128 KiB. Runs
+above 64 KiB pay for their first slot from the same growth budget.
+Total object capacity stays within 1600 KiB per thread. A few objects
 can pin more backing, so flush before parking. `Arena::local_batched()`
 coalesces remote returns targeting one 64-bit word, up to 16 blocks or
 16 KiB. The release operation leaves the payload untouched. Plain
@@ -112,6 +113,7 @@ allows fallback across domains and leaves physical placement to the source.
 | Request | Storage |
 | --- | --- |
 | Size and alignment at most 4 KiB | 48 size classes, one 32 KiB slice per lease |
+| 4097–4608 B, alignment up to 512 B | Seven 4608-byte objects per 32 KiB slice |
 | Remaining requests up to 1 MiB in both size and alignment | Contiguous 4 KiB logical pages |
 | Larger size or alignment | Direct source allocation with the original layout |
 
