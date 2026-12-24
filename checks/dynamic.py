@@ -5,6 +5,17 @@ from pathlib import Path
 import sys
 import threading
 
+if sys.platform == "win32":
+    from ctypes import WinDLL, WinError, get_last_error, wintypes
+
+    kernel = WinDLL("kernel32", use_last_error=True)
+    kernel.OpenThread.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.OpenThread.restype = wintypes.HANDLE
+    kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel.WaitForSingleObject.restype = wintypes.DWORD
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+
 
 def attach(path):
     lib = CDLL(str(path.resolve()))
@@ -31,6 +42,11 @@ def exercise(path):
     blocks = [[] for _ in range(workers)]
 
     def work(worker, existing):
+        if sys.platform == "win32":
+            # Only request SYNCHRONIZE on this very worker, while its ID is valid.
+            handles[worker] = kernel.OpenThread(0x00100000, False, threading.get_native_id())
+            if not handles[worker]:
+                raise WinError(get_last_error())
         if existing:
             ready.wait()
             if not loaded.wait(30):
@@ -50,21 +66,39 @@ def exercise(path):
                     raise ValueError("handoff data changed")
             lib.bo_free(address)
 
-    for existing in (True, False):
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            threads = [pool.submit(work, w, existing) for w in range(workers)]
-            if existing:
-                ready.wait()
-                lib = attach(path)
-                loaded.set()
-            for thread in threads:
-                thread.result(timeout=60)
+    # Repeat thread creation to exercise IDs and slots reused by the OS.
+    for batch in range(6):
+        existing = batch == 0
+        handles = [None] * workers
+        try:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                threads = [pool.submit(work, w, existing) for w in range(workers)]
+                if existing:
+                    ready.wait()
+                    lib = attach(path)
+                    loaded.set()
+                for thread in threads:
+                    thread.result(timeout=60)
+            # Python's worker notification can precede the loader's DLL
+            # detach callbacks. Wait for the actual OS thread objects.
+            if sys.platform == "win32":
+                pending = sum(kernel.WaitForSingleObject(h, 0) == 258 for h in handles)
+                if pending:
+                    print("Native threads still exiting after pool shutdown", pending)
+                for handle in handles:
+                    if kernel.WaitForSingleObject(handle, 30_000) != 0:
+                        raise RuntimeError("native thread did not exit")
+        finally:
+            for handle in handles:
+                if handle:
+                    kernel.CloseHandle(handle)
         # Do not flush worker caches by hand. Thread exit must return leases.
         lib.bo_collect()
-        if lib.bo_reserved_bytes():
-            raise ValueError("worker cache survived thread exit")
+        left = lib.bo_reserved_bytes()
+        if left:
+            raise ValueError(f"worker cache survived thread exit with {left} bytes")
         blocks = [[] for _ in range(workers)]
-        print("C ABI handoff and teardown passed for", "existing" if existing else "new", "threads")
+    print("C ABI handoff and teardown passed for existing and new threads")
 
 
 if __name__ == "__main__":
