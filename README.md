@@ -20,8 +20,11 @@ independent limits. Allocation during TLS teardown uses the same arena.
 On Linux with 4 KiB pages the hosted allocator can request transparent
 huge pages during sustained small-object growth. It checks residency of
 the preceding segment and leaves at least one mapping unhinted after
-three consecutive hints. A change from dense to sparse writes can still
-increase RSS. See the [Linux experiment](benchmarks/lab.md#linux-mapping-density).
+seven consecutive hints. The large-run cache samples a 64 KiB boundary
+unit on growth. One dense observation permits a hint inside the next run,
+and two can extend it over the remaining unused space in that region.
+A change from dense to sparse writes can still increase RSS. See the
+[Linux experiment](benchmarks/lab.md#linux-mapping-density).
 Use `default-features = false` for the hosted Rust or C crate to omit the
 `linux-thp` feature. Explicit `Arena<OsSource>` instances use ordinary mappings.
 

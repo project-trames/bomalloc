@@ -40,6 +40,8 @@ fn main() {
     let row = match args[1].as_str() {
         #[cfg(all(target_os = "linux", not(feature = "counts")))]
         "mapping" => mapping::measure(&args[2], &args[3], scale),
+        #[cfg(all(target_os = "linux", not(feature = "counts")))]
+        "regions" => mapping::regions(&args[2], &args[3], scale),
         #[cfg(feature = "counts")]
         "pins" => pins::probe(),
         "layout" => layout::run(&args[2], &args[3], scale),

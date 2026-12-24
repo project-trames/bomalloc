@@ -51,6 +51,8 @@ jobs:
           python3 benchmarks/run.py target/compare-smoke --rounds 1 --scale 1
           python3 -B benchmarks/lab.py target/lab-smoke --rounds 1 --scale 1 --verify-source
           benchmarks/target/lab/counts pins cold all 1
+          benchmarks/target/lab/lab regions fade 4194304 1
+          benchmarks/target/lab/lab regions sparse 16777216 2
 
   windows:
     runs-on: windows-latest

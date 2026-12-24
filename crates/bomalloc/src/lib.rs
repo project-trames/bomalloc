@@ -15,7 +15,7 @@
 mod host;
 mod os;
 pub use bomalloc_core::{
-    Advice, Arena, BufferedLocal, CachedSource, Local, PageRun, SegmentSource,
+    Advice, Arena, BufferedLocal, CachedSource, Local, PageRun, RegionAdvisor, SegmentSource,
 };
 
 pub use os::OsSource;

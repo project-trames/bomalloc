@@ -265,6 +265,29 @@ A request takes the visitor role from an idle region or leaves a pending
 notification for its current visitor. The visitor must consume any
 notification before exiting. No requester waits for the visitor.
 
+On Linux with 4 KiB pages and `linux-thp`, the hosted heap opts into a
+`RegionAdvisor`. A fresh region has 31.5 MiB of untouched space. Because
+runs grow downward, each new lowest address shortens this prefix. At
+the previous boundary, the visitor queries the 15 pages following the
+first 4 KiB page of a 64 KiB unit. That first page holds allocator
+metadata. The query uses no payload bytes, including if another context
+is using or returning the run. Other regions remain available throughout.
+
+An observation is cached until the next lower boundary. On a miss only
+the boolean from the last visited region can reach a fresh mapping in
+the same search. The first positive observation allows a hint on the
+newly exposed part of the run, excluding the next 64 KiB sample. A
+second consecutive positive observation allows a hint on the whole
+remaining prefix and ends sampling on that mapping. The OS callback
+skips ranges under 2 MiB. Absent evidence the first grant stays ordinary.
+Reusing the same part of a region requires no syscall for this policy.
+Unmapping and remapping the slot resets all observations.
+
+Evidence can be stale. In particular, a dense phase followed by sparse
+use can keep additional physical pages resident. This does not change
+the 252 MiB cache limit or the rule for trimming empty mappings.
+Callers constructing a `CachedSource` have no advisor by default.
+
 The live byte count affects retention only. The occupancy map determines
 whether the region is empty. A single live object can pin a cold region.
 Independent mappings can exceed the cache cap. Explicit collection releases

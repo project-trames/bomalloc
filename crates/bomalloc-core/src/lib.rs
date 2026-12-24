@@ -26,7 +26,7 @@ mod segment;
 mod slot;
 
 pub use arena::{Advice, Arena, BufferedLocal, Local, SegmentSource};
-pub use cache::CachedSource;
+pub use cache::{CachedSource, RegionAdvisor};
 pub use run::PageRun;
 
 /// Size and alignment of the backing allocation for pooled requests.

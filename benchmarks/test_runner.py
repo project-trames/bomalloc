@@ -116,6 +116,27 @@ class LabTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 mapping.validate(dict(row, **change))
 
+    def test_four_mebibyte_regions_account_for_prefixes_and_density(self):
+        n, writes = 28, 4 * (1024 + 6 * 4)
+        point = dict(reserved=0, rss=32768, thp=0)
+        row = dict(group="regions", case="4194304/fade", operations=n, writes=writes,
+                   checksum=n+writes, elapsed_ns=7, free_ns=2, combined_ns=9,
+                   points=dict(before=point, full=dict(point, reserved=126 << 20),
+                               freed=dict(point, reserved=504 * 65536), final=point))
+        mapping.validate(row)
+        for change in (dict(operations=32), dict(writes=28 * 1024), dict(case="4194304/late"),
+                       dict(points=dict(row["points"], full=dict(point, reserved=112 << 20)))):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                mapping.validate(dict(row, **change))
+
+    def test_mapping_rotation(self):
+        order = {}
+        for _, group, case, pos, mode in lab.schedule(mapping.PLAN, 12, lab.SEED):
+            order.setdefault((group, case, mode), []).append(pos)
+        for (group, _, _), positions in order.items():
+            n = len(mapping.PLAN[group][0])
+            self.assertEqual(sorted(positions), sorted(list(range(1, n + 1)) * (12 // n)))
+
     def test_lab_rotation(self):
         order = {}
         for _, group, case, pos, mode in lab.schedule(lab.GROUPS, 12, lab.SEED):

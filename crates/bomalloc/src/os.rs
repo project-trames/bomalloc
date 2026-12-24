@@ -3,7 +3,7 @@ use std::alloc::Layout;
 use std::ptr::NonNull;
 
 #[cfg(all(target_os = "linux", feature = "linux-thp", not(miri)))]
-pub(super) use platform::advise_growth;
+pub(super) use platform::{REGION_ADVISOR, advise_growth};
 
 /// Virtual memory supplied directly by the OS. Never calls the Rust heap.
 #[derive(Clone, Copy, Debug, Default)]
@@ -144,32 +144,47 @@ mod platform {
         Some(value)
     }
 
-    // Query the kernel's residency bits, never bytes of live allocations.
-    // A refused or unavailable hint leaves an ordinary anonymous mapping.
+    // SAFETY: start covers N mapped and aligned 4 KiB host pages. The
+    // kernel writes the residency vector and never reads payload bytes.
+    #[cfg(all(target_os = "linux", feature = "linux-thp"))]
+    unsafe fn resident<const N: usize>(start: *mut u8) -> Option<bool> {
+        let mut vec = [0u8; N];
+        let result = unsafe { libc::mincore(start.cast(), N * 4096, vec.as_mut_ptr()) };
+        (result == 0).then(|| vec.iter().all(|v| v & 1 != 0))
+    }
+
     #[cfg(all(target_os = "linux", feature = "linux-thp"))]
     pub(crate) unsafe fn advise_growth(previous: NonNull<u8>, fresh: NonNull<u8>) -> bool {
         use bomalloc_core::{SEGMENT_SIZE, SLICE_SIZE};
-        const BASE_PAGE: usize = 4096;
-        const PAYLOAD: usize = SEGMENT_SIZE - SLICE_SIZE;
-        if page_size() != Some(BASE_PAGE) {
-            return false;
-        }
-        let mut resident = [0u8; PAYLOAD / BASE_PAGE];
+        const PAGES: usize = (SEGMENT_SIZE - SLICE_SIZE) / 4096;
         // SAFETY: the lease pins this aligned segment for the call.
-        // mincore writes one byte per system page into our stack buffer.
-        let result = unsafe {
-            libc::mincore(
-                previous.as_ptr().add(SLICE_SIZE).cast(),
-                PAYLOAD,
-                resident.as_mut_ptr(),
-            )
-        };
-        if result != 0 || !resident.iter().all(|v| v & 1 != 0) {
+        if page_size() != Some(4096)
+            || unsafe { resident::<PAGES>(previous.as_ptr().add(SLICE_SIZE)) } != Some(true)
+        {
             return false;
         }
         // SAFETY: fresh is an untouched, exclusive 2 MiB anonymous map.
         unsafe { libc::madvise(fresh.as_ptr().cast(), SEGMENT_SIZE, libc::MADV_HUGEPAGE) == 0 }
     }
+
+    #[cfg(all(target_os = "linux", feature = "linux-thp"))]
+    pub(crate) const REGION_ADVISOR: bomalloc_core::RegionAdvisor = {
+        unsafe fn dense(unit: NonNull<u8>) -> bool {
+            // The allocator writes a prefix. Ignore its page and query
+            // the remaining 15 pages of this pinned 64 KiB unit.
+            page_size() == Some(4096)
+                && unsafe { resident::<15>(unit.as_ptr().add(4096)) } == Some(true)
+        }
+
+        unsafe fn prepare(start: NonNull<u8>, len: usize) {
+            if len >= 2 << 20 && page_size() == Some(4096) {
+                // SAFETY: this untouched exclusive range is 64 KiB aligned.
+                // A failed preference leaves ordinary pages available.
+                unsafe { libc::madvise(start.as_ptr().cast(), len, libc::MADV_HUGEPAGE) };
+            }
+        }
+        bomalloc_core::RegionAdvisor { dense, prepare }
+    };
 
     pub(super) fn map(layout: Layout) -> Option<NonNull<u8>> {
         let page = page_size()?;

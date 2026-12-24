@@ -25,8 +25,13 @@ fn backing(capacity: usize) -> Layout {
 
 impl Host {
     pub(super) const fn new() -> Self {
+        let inner = CachedSource::with_idle_limit(OsSource, 1);
+        // SAFETY: the Linux callback only queries resident pages and
+        // changes mapping preferences on untouched OS backing.
+        #[cfg(all(target_os = "linux", feature = "linux-thp", not(miri)))]
+        let inner = unsafe { inner.with_region_advice(super::os::REGION_ADVISOR) };
         Self {
-            inner: CachedSource::with_idle_limit(OsSource, 1),
+            inner,
             seen_return: AtomicBool::new(false),
             spare: AtomicPtr::new(null_mut()),
         }
@@ -85,10 +90,10 @@ impl Host {
 unsafe impl SegmentSource for &Host {
     const ADVISE: bool = true;
 
-    // Force an ordinary mapping after every three hints. An earlier
+    // Force an ordinary mapping after every seven hints. An earlier
     // huge page can look fully resident even after a single write.
     #[cfg(all(target_os = "linux", feature = "linux-thp", not(miri)))]
-    const GROWTH_LIMIT: u8 = 3;
+    const GROWTH_LIMIT: u8 = 7;
 
     #[cfg(all(target_os = "linux", feature = "linux-thp", not(miri)))]
     unsafe fn advise_growth(&self, previous: NonNull<u8>, fresh: NonNull<u8>) -> bool {

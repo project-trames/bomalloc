@@ -22,12 +22,17 @@ import lab
 import run
 
 OPTIONS = ["ordinary", "default"]
+DEPTHS = ["ordinary", "depth3", "default", "depth15"]
+PATTERNS = ("none", "sparse", "dense", "fade", "late")
+RUNS = {mib << 20: 504 // (mib * 16 + 1) for mib in (2, 4, 8, 16)}
 PLAN = {
-    "mapping": (OPTIONS, [f"{n}/{c}" for n in (64, 4096)
-                          for c in ("none", "sparse", "dense", "fade", "late")]),
-    "remote": (OPTIONS, [f"{w}/{s}" for w in (1, 4) for s in (1, 2, 4, 8)]),
+    "mapping": (DEPTHS, [f"{n}/{c}" for n in (64, 4096) for c in PATTERNS]),
+    "regions": (OPTIONS, [f"{n}/{c}" for n, count in RUNS.items()
+                          for c in (PATTERNS if count > 1 else PATTERNS[:3])]),
+    "remote": (DEPTHS, [f"{w}/{s}" for w in (1, 4) for s in (1, 2, 4, 8)]),
     "control": (OPTIONS, ["hot/1", "mixed/4", "bulk/4", "striped/4", "shuffled/4",
-                           "small-random/4", "latency/4", "churn/1"]),
+                           "small-random/4", "latency/4", "churn/1", "large/1",
+                           "large-random/1", "large-random/4"]),
 }
 SEGMENT = 2 << 20
 SCALE = 4
@@ -42,13 +47,29 @@ def build(folder):
     target = Path(os.environ.get("BOMALLOC_BENCH_TARGET", ROOT / "target")).resolve()
     binaries = ("allocator-lab", "bomalloc-compare")
     hashes = {}
-    for version in OPTIONS:
+    # Compile all four variants from the same copy. Only the two depth
+    # experiments change the hosted limit. Never patch the working tree.
+    work = folder / "source"
+    shutil.copytree(ROOT.parent / "crates", work / "crates")
+    bench = work / "benchmarks"
+    shutil.copytree(ROOT / "src", bench / "src")
+    for name in ("Cargo.toml", "Cargo.lock"):
+        shutil.copy2(ROOT.parent / name, work)
+        shutil.copy2(ROOT / name, bench)
+    host = work / "crates/bomalloc/src/host.rs"
+    source = host.read_text()
+    original = "const GROWTH_LIMIT: u8 = 7;"
+    if source.count(original) != 1:
+        raise ValueError("unexpected growth limit")
+    for version in DEPTHS:
+        limit = {"depth3": 3, "depth15": 15}.get(version, 7)
+        host.write_text(source.replace(original, f"const GROWTH_LIMIT: u8 = {limit};"))
         path = folder / version
         path.mkdir()
         flags = ["--no-default-features"] if version == "ordinary" else []
         subprocess.run(["cargo", "build", "--locked", "--release", "--features", "lab",
                         "--bin", binaries[0], "--bin", binaries[1], "--target-dir", target,
-                        "-j", "3", *flags], cwd=ROOT, check=True)
+                        "-j", "3", *flags], cwd=bench, check=True)
         hashes[version] = {}
         for name in binaries:
             shutil.copy2(target / "release" / name, path)
@@ -60,7 +81,7 @@ def trial(path, group, case):
     a, b = case.split("/")
     if group == "control":
         return lab.launch(path / "bomalloc-compare", "bo", a, b, SCALE)
-    if group == "mapping":
+    if group in ("mapping", "regions"):
         return lab.launch(path / "allocator-lab", group, b, a, SCALE)
     return lab.launch(path / "allocator-lab", group, "default", a, int(b))
 
@@ -83,7 +104,7 @@ def execute(out, rounds, cpu):
     raw = out / "samples.jsonl"
     if raw.exists():
         raise FileExistsError("use a fresh directory")
-    meta = dict(schema=1, revision=run.digest(), scripts=digest(), rounds=rounds,
+    meta = dict(schema=2, revision=run.digest(), scripts=digest(), rounds=rounds,
                 scale=SCALE, seed=lab.SEED, host=platform.system(), arch=platform.machine(),
                 cpu=cpu or run.cpu_model(), cpus=os.cpu_count(), os_release=platform.release(),
                 page_bytes=mmap.PAGESIZE, rustflags=os.getenv("RUSTFLAGS", ""), thp=policy(),
@@ -122,17 +143,30 @@ def validate(row):
             raise ValueError("unexpected transfer size")
         return
     stride, pattern = case.split("/")
-    per_slice = 32768 // int(stride)
-    slices = 63 * 8 * SCALE
-    writes = {"dense": n, "none": 0, "sparse": slices,
-              "fade": 5 * 63 * (per_slice - 1) + slices, "late": n - 4 * 63 * per_slice}
-    if (n != slices * per_slice or row["writes"] != writes[pattern]
+    if g == "regions" and int(stride) in RUNS:
+        per_region = RUNS[int(stride)]
+        expected, reserved = per_region * SCALE, SCALE * 504 * 65536
+        dense, sparse = int(stride) // 4096, int(stride) >> 20
+        writes = {"dense": n * dense, "none": 0, "sparse": n * sparse,
+                  "fade": SCALE * (dense + (per_region - 1) * sparse),
+                  "late": SCALE * (sparse + (per_region - 1) * dense)}
+    elif g == "mapping" and stride in ("64", "4096"):
+        per_slice = 32768 // int(stride)
+        slices = 63 * 8 * SCALE
+        expected, reserved = slices * per_slice, 8 * SCALE * SEGMENT
+        writes = {"dense": n, "none": 0, "sparse": slices,
+                  "fade": 5 * 63 * (per_slice - 1) + slices, "late": n - 4 * 63 * per_slice}
+    else:
+        raise ValueError("unknown density case")
+    if (n != expected or row["writes"] != writes[pattern]
             or row["checksum"] != n + writes[pattern] or row["free_ns"] <= 0
             or row["combined_ns"] != row["elapsed_ns"] + row["free_ns"]):
         raise ValueError("density mismatch")
     points = row["points"]
+    if g == "regions" and points["freed"]["reserved"] != 504 * 65536:
+        raise ValueError("unexpected retained regions")
     if (points["before"]["reserved"] or points["final"]["reserved"]
-            or points["full"]["reserved"] != 8 * SCALE * SEGMENT
+            or points["full"]["reserved"] != reserved
             or not 0 <= points["freed"]["reserved"] <= points["full"]["reserved"]
             or any(p["rss"] <= 0 or not 0 <= p["thp"] <= p["rss"] for p in points.values())):
         raise ValueError("unexpected mapping lifecycle")
@@ -141,13 +175,13 @@ def validate(row):
 def read(out, verify=False):
     meta = json.loads((out / "environment.json").read_text())
     raw = out / "samples.jsonl"
-    if (meta["host"] != "Linux" or meta["schema"] != 1 or meta["scale"] != SCALE
-            or meta["rounds"] < 2 or meta["rounds"] % 2 or meta["seed"] != lab.SEED
+    if (meta["host"] != "Linux" or meta["schema"] != 2 or meta["scale"] != SCALE
+            or meta["rounds"] < 4 or meta["rounds"] % 4 or meta["seed"] != lab.SEED
             or meta["raw_sha256"] != lab.hash_file(raw)):
         raise ValueError("invalid experiment or changed samples")
     for name in ("allocator-lab", "bomalloc-compare"):
-        if len({meta["binaries"][v][name] for v in OPTIONS}) != 2:
-            raise ValueError("identical control and default")
+        if len({meta["binaries"][v][name] for v in DEPTHS}) != len(DEPTHS):
+            raise ValueError("identical growth variants")
     if verify and (meta["revision"] != run.digest() or meta["scripts"] != digest()):
         raise ValueError("source mismatch")
     data = iter(map(json.loads, raw.read_text().splitlines()))
@@ -183,7 +217,7 @@ def report(out, verify):
                            for a, b in zip(t, trials[g, c, OPTIONS[0]]))
                 combined = round(lab.estimate(t, "combined_ns")[0], 2) if g != "control" else "-"
                 rss, thp, held = "-", "-", "-"
-                if g == "mapping":
+                if g in ("mapping", "regions"):
                     rss, thp = (round(delta(t, name), 2) for name in ("rss", "thp"))
                     held = median(r["points"]["freed"]["reserved"] / 1048576 for r in t)
                 if g == "remote":
@@ -201,8 +235,8 @@ if __name__ == "__main__":
     cli.add_argument("--report-only", action="store_true")
     args = cli.parse_args()
     if not args.report_only:
-        if args.rounds < 2 or args.rounds % 2:
-            cli.error("choose a positive even number of rounds")
+        if args.rounds < 4 or args.rounds % 4:
+            cli.error("choose a positive multiple of four rounds")
         (ROOT / "target").mkdir(exist_ok=True)
         execute(args.output, args.rounds, args.cpu)
     report(args.output, args.verify_source)

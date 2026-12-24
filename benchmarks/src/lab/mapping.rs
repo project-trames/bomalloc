@@ -37,6 +37,40 @@ pub fn measure(mode: &str, case: &str, scale: usize) -> Value {
         "late" => i >= 4 * per_segment,
         _ => panic!("unknown density"),
     };
+    record(layout, n, segments * SEGMENT_SIZE, |i| {
+        write(i).then_some(0).into_iter()
+    })
+}
+
+// The prefix takes these exact MiB sizes into the next 64 KiB unit.
+pub fn regions(mode: &str, case: &str, scale: usize) -> Value {
+    const UNIT: usize = 65536;
+    const REGION: usize = 504 * UNIT;
+    let size = case.parse::<usize>().unwrap();
+    assert!(size.is_power_of_two() && (2 << 20..=16 << 20).contains(&size));
+    let per_region = 504 / (size / UNIT + 1);
+    let layout = Layout::from_size_align(size, 16).unwrap();
+    record(layout, per_region * scale, REGION * scale, |i| {
+        let first = i.is_multiple_of(per_region);
+        let step = match mode {
+            "none" => return (0..0).step_by(1),
+            "dense" => 4096,
+            "sparse" => 1 << 20,
+            "fade" if first => 4096,
+            "late" if !first => 4096,
+            "fade" | "late" => 1 << 20,
+            _ => panic!("unknown region density"),
+        };
+        (0..size).step_by(step)
+    })
+}
+
+fn record<I: Iterator<Item = usize>>(
+    layout: Layout,
+    n: usize,
+    expected: usize,
+    offsets: impl Fn(usize) -> I,
+) -> Value {
     // Fault in metadata first. Time only allocation, storing the pointer,
     // and the requested writes. Bookkeeping never uses the allocator tested.
     let mut objects = vec![NonNull::<u8>::dangling(); n];
@@ -47,18 +81,19 @@ pub fn measure(mode: &str, case: &str, scale: usize) -> Value {
         // SAFETY: nonzero valid layout. Every pointer is returned once below.
         let p = NonNull::new(unsafe { Heap.alloc(layout) }).unwrap();
         *dst = p;
-        if write(i) {
-            unsafe { p.as_ptr().write_volatile(17) };
+        for offset in offsets(i) {
+            // SAFETY: both workloads generate offsets below the layout size.
+            unsafe { p.as_ptr().add(offset).write_volatile(17) };
         }
     }
     let alloc_ns = start.elapsed().as_nanos();
     let full = point();
-    assert_eq!(Heap.reserved(), segments * SEGMENT_SIZE);
+    assert_eq!(Heap.reserved(), expected);
     let mut checked = 0;
     for (i, p) in objects.iter().enumerate() {
-        if write(i) {
+        for offset in offsets(i) {
             // SAFETY: read only initialized bytes, before any frees.
-            assert_eq!(unsafe { p.as_ptr().read_volatile() }, 17);
+            assert_eq!(unsafe { p.as_ptr().add(offset).read_volatile() }, 17);
             checked += 1;
         }
     }

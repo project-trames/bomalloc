@@ -159,8 +159,11 @@ python3 -B benchmarks/experiments/mapping.py target/mapping --report-only
 
 The runner builds the same binaries with default features and with
 `--no-default-features` and alternates them on one Linux host. The latter
-omits the allocator's THP hints. Kernel policy can still produce huge
-pages in either group. The archived environment records the kernel's THP
+omits the allocator's THP hints. For segment growth and remote returns,
+it also builds two temporary copies with the consecutive limit changed
+from seven to three or fifteen. Use a multiple of four rounds so each
+variant runs in each position equally often. Kernel policy can still
+produce huge pages in any group. The archived environment records the kernel's THP
 settings, including its defragmentation policy. Nothing is changed in
 sysfs. Recording requires readable `/proc/self/smaps_rollup`.
 
@@ -170,10 +173,11 @@ growth after exhausting a final small-object slice. All 504 data pages
 of the previous segment must be resident. The source then requests
 [MADV_HUGEPAGE](https://man7.org/linux/man-pages/man2/madvise.2.html)
 before the first write to a fresh segment. The query is a snapshot.
-Success of the hint does not imply a particular page size. Three
+Success of the hint does not imply a particular page size. Seven
 successive hints force a fresh observation on an unhinted mapping.
-A short change in density can still inflate memory use. This bound
-applies to one growth chain, not to the process.
+After a change in density, up to seven hinted 2 MiB segments can
+still follow the last dense sample along one chain. Concurrent chains
+have independent samples. The process can have more such memory.
 
 For each object size, 64 B and 4096 B, one thread fills 32 segments
 (64 MiB reserved, 63 MiB payload). The system allocator stores the
@@ -197,6 +201,29 @@ Its combined time includes reissue and first touches. The control
 workloads come from the main comparison suite. Only its latency case
 reports per-operation P99. For all groups `faster_rounds` counts rounds
 with lower elapsed time than that round's unhinted control.
+
+The `regions` experiment fills four independent 31.5 MiB large-run regions.
+Each 2, 4, 8 or 16 MiB request takes one additional 64 KiB storage unit
+because of its prefix. The respective counts per region are 15, 7, 3 and 1.
+The full backing is always 126 MiB. At the end, 31.5 MiB of backing remains
+warm until explicit collection. These sizes describe reserved bytes.
+The measured RSS and anonymous huge pages depend on actual page use.
+
+Here `dense` writes one byte every 4 KiB and `sparse` writes one byte
+every MiB. The first object of **each** region is dense in `fade` and
+sparse in `late`. All following objects have the opposite pattern.
+The 16 MiB case has no second object and omits these two transitions.
+The `none` case makes no payload writes. The cache still writes its
+prefix. The separate random-size control recycles six live allocations
+per worker and touches one byte per logical page.
+
+On a growing region, Linux samples the previous 64 KiB unit, excluding
+the first page written by the allocator. A positive sample requires
+residency of all 15 remaining pages. One observation permits an interior
+hint excluding the next sample. Two permit a hint over the remaining
+unused prefix. A failed placement can pass a single observation to a
+new region in that search. See the [ownership rules](../docs/ownership.md#large-mappings).
+Only the ordinary and default builds run the region tests.
 
 ## Wide allocations and sparse address spaces
 

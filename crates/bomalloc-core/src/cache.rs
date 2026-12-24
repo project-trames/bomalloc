@@ -20,9 +20,26 @@ const REGION: Layout = match Layout::from_size_align(504 * UNIT, UNIT) {
     Err(_) => panic!("invalid cache geometry"),
 };
 
+/// Optional density checks and mapping preferences for large runs.
+/// See [`CachedSource::with_region_advice`] for the safety requirements.
+#[derive(Clone, Copy)]
+pub struct RegionAdvisor {
+    /// Query residency in one 64 KiB unit. Its payload may be in use.
+    /// A positive answer can trigger advice for unused space.
+    pub dense: unsafe fn(NonNull<u8>) -> bool,
+    /// Suggest a mapping policy for an untouched range in bytes.
+    /// Both address and length are multiples of 64 KiB.
+    pub prepare: unsafe fn(NonNull<u8>, usize),
+}
+
 struct Region {
     base: Option<NonNull<u8>>,
     map: Map,
+    // Placements grow downward. Only a new low address can reach space
+    // below this offset. Zero also disables further observations.
+    untouched: usize,
+    previous_dense: bool,
+    sampled: Option<bool>,
 }
 
 struct Slot {
@@ -46,12 +63,62 @@ impl Slot {
             region: UnsafeCell::new(Region {
                 base: None,
                 map: Map::new(),
+                untouched: 0,
+                previous_dense: false,
+                sampled: None,
             }),
         }
     }
 }
 
 impl Region {
+    // A full region may be visited repeatedly before another mapping is
+    // needed. Sample each new boundary at most once, including on misses.
+    fn density(&mut self, base: NonNull<u8>, advisor: RegionAdvisor) -> bool {
+        if self.untouched == 0 {
+            return self.previous_dense;
+        }
+        debug_assert!(self.untouched <= REGION.size() - UNIT);
+        self.sampled.unwrap_or_else(|| {
+            // SAFETY: this visitor pins the mapping and the unit beginning
+            // at the previous low address. No payload bytes are accessed.
+            let dense = unsafe { (advisor.dense)(base.add(self.untouched)) };
+            self.sampled = Some(dense);
+            dense
+        })
+    }
+
+    fn grow(
+        &mut self,
+        base: NonNull<u8>,
+        start: usize,
+        nearby_dense: bool,
+        advisor: RegionAdvisor,
+    ) {
+        // Only the first grant can use evidence from the previous region.
+        // In that case it counts as one observation, never two.
+        let dense = if self.untouched == REGION.size() {
+            nearby_dense
+        } else {
+            self.density(base, advisor)
+        };
+        let confirmed = dense && self.previous_dense;
+        if dense {
+            // Leave a sample unit outside the hint until two successive
+            // observations justify preparing the entire remaining prefix.
+            let low = if confirmed { 0 } else { start + UNIT };
+            if low < self.untouched {
+                // SAFETY: every earlier placement started at or above
+                // untouched. This range is exclusive even if the upper
+                // portion of the new run overlaps a previously used run.
+                unsafe { (advisor.prepare)(base.add(low), self.untouched - low) };
+            }
+        }
+        self.untouched = if confirmed { 0 } else { start };
+        self.previous_dense = dense;
+        self.sampled = None;
+    }
+
     fn advise<S: SegmentSource>(&mut self, base: NonNull<u8>, source: &S, kind: Advice) {
         if S::ADVISE {
             runs(self.map.advice(kind), |start, count| {
@@ -100,6 +167,7 @@ pub struct CachedSource<S: SegmentSource, const N: usize> {
     source: S,
     slots: [Slot; N],
     warm: usize,
+    advisor: Option<RegionAdvisor>,
     live_bytes: AtomicUsize,
     mapped: AtomicUsize,
 }
@@ -120,8 +188,25 @@ impl<S: SegmentSource, const N: usize> CachedSource<S, N> {
             slots: [const { Slot::new() }; N],
             mapped: AtomicUsize::new(0),
             warm: if warm > N { N } else { warm },
+            advisor: None,
             live_bytes: AtomicUsize::new(0),
         }
+    }
+
+    /// Configure a [`RegionAdvisor`] for newly mapped regions. It runs
+    /// under the region visitor. Reuse wholly inside the previously
+    /// allocated part of a region skips the callbacks.
+    ///
+    /// # Safety
+    ///
+    /// Neither callback may unwind, reenter this cache, retain pointers
+    /// or read or write any bytes of the mapping. Only `prepare` may
+    /// change mapping preferences and only within the exclusive range
+    /// passed to it. Both must preserve accessibility. Calls on different
+    /// regions may be concurrent. The source must permit these operations.
+    pub const unsafe fn with_region_advice(mut self, advise: RegionAdvisor) -> Self {
+        self.advisor = Some(advise);
+        self
     }
 
     /// Snapshot of backing bytes including idle regions, prefixes on
@@ -219,17 +304,41 @@ impl<S: SegmentSource, const N: usize> CachedSource<S, N> {
 
     fn allocate_run(&self, layout: Layout) -> Option<(NonNull<u8>, Location)> {
         let count = layout.size().div_ceil(UNIT);
+        // Carry only a density observation through this search. A busy
+        // region cannot block the visitor or lend it a pointer.
+        let mut nearby_dense = false;
         for (slot, entry) in self.slots.iter().enumerate() {
             let choice = self.visit(entry, |region| {
                 let base = match region.base {
                     Some(p) => p,
-                    None => *region.base.insert(self.map(REGION)?),
+                    None => {
+                        let mapped = self.map(REGION)?;
+                        region.untouched = if self.advisor.is_some() {
+                            REGION.size()
+                        } else {
+                            0
+                        };
+                        region.previous_dense = false;
+                        region.sampled = None;
+                        *region.base.insert(mapped)
+                    }
                 };
-                let start = region.map.take_pages(count, 1)?;
+                let Some(start) = region.map.take_pages(count, 1) else {
+                    if let Some(advisor) = self.advisor {
+                        nearby_dense = region.density(base, advisor);
+                    }
+                    return None;
+                };
+                let offset = (start - BIAS) * UNIT;
+                if offset < region.untouched {
+                    if let Some(advise) = self.advisor {
+                        region.grow(base, offset, nearby_dense, advise);
+                    }
+                }
                 region.advise(base, &self.source, Advice::Reuse);
                 // SAFETY: this region now owns a disjoint range starting
                 // after the bias. The publication below will pin it.
-                let ptr = unsafe { base.add((start - BIAS) * UNIT) };
+                let ptr = unsafe { base.add(offset) };
                 Some((ptr, Location { slot, start }))
             });
             if let Some((Some(found), _)) = choice {

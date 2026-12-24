@@ -1,14 +1,149 @@
 mod support;
 
-use bomalloc_core::{Advice, Arena, CachedSource, SEGMENT_SIZE, SLICE_SIZE, SegmentSource};
+use bomalloc_core::{
+    Advice, Arena, CachedSource, RegionAdvisor, SEGMENT_SIZE, SLICE_SIZE, SegmentSource,
+};
 use std::alloc::Layout;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Barrier, Mutex, OnceLock};
 use std::thread;
 use support::{Backing, Owned};
 
 const MIB: usize = 1 << 20;
 const REGION: usize = 63 * MIB / 2;
+
+#[test]
+fn region_advice_tracks_only_new_space_and_resets_after_unmap() {
+    const UNIT: usize = 64 << 10;
+    const RUN: usize = 65 * UNIT;
+    static CALLS: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new());
+
+    unsafe fn dense(unit: NonNull<u8>) -> bool {
+        CALLS.lock().unwrap().push((unit.as_ptr().addr(), 0));
+        true
+    }
+    unsafe fn prepare(start: NonNull<u8>, len: usize) {
+        CALLS.lock().unwrap().push((start.as_ptr().addr(), len));
+    }
+
+    let source = Backing::default();
+    // SAFETY: records integers only, with no access to the mapping.
+    let cache = unsafe {
+        CachedSource::<_, 1>::new(&source).with_region_advice(RegionAdvisor { dense, prepare })
+    };
+    let arena = Arena::new(&cache, 64 * MIB);
+    let l = Layout::from_size_align(4 * MIB, 16).unwrap();
+    let wider = Layout::from_size_align(6 * MIB, 16).unwrap();
+    for _ in 0..2 {
+        let first = arena.try_alloc(l).unwrap();
+        let second = arena.try_alloc(l).unwrap();
+        unsafe { arena.deallocate(second, l) };
+        let reused = arena.try_alloc(l).unwrap();
+        assert_eq!(second, reused);
+        unsafe { arena.deallocate(reused, l) };
+        // This request extends two MiB below the previous boundary.
+        // A second positive sample prepares only the untouched prefix.
+        let larger = arena.try_alloc(wider).unwrap();
+        let last = arena.try_alloc(l).unwrap();
+        let first_unit = first.as_ptr().addr() & !(UNIT - 1);
+        let second_unit = first_unit - RUN;
+        let base = first_unit + RUN - REGION;
+        let calls = std::mem::take(&mut *CALLS.lock().unwrap());
+        assert_eq!(
+            calls,
+            [
+                (first_unit, 0),
+                (second_unit + UNIT, RUN - UNIT),
+                (second_unit, 0),
+                (base, second_unit - base),
+            ]
+        );
+        unsafe {
+            arena.deallocate(first, l);
+            arena.deallocate(larger, wider);
+            arena.deallocate(last, l);
+        }
+        assert_eq!(cache.collect(), REGION);
+        assert_eq!(cache.reserved(), 0);
+    }
+}
+
+#[test]
+fn full_regions_lend_only_one_observation_to_the_next_placement() {
+    static PROBES: AtomicUsize = AtomicUsize::new(0);
+    static HINTS: AtomicUsize = AtomicUsize::new(0);
+    unsafe fn dense(_: NonNull<u8>) -> bool {
+        // First region dense, second sparse. Repeated misses on the first
+        // must use the original sample and the second must supersede it.
+        PROBES.fetch_add(1, Ordering::Relaxed) == 0
+    }
+    unsafe fn prepare(_: NonNull<u8>, bytes: usize) {
+        HINTS.fetch_add(bytes, Ordering::Relaxed);
+    }
+
+    let source = Backing::default();
+    // SAFETY: the observers only use external atomic counters.
+    let cache = unsafe {
+        CachedSource::<_, 3>::new(&source).with_region_advice(RegionAdvisor { dense, prepare })
+    };
+    let arena = Arena::new(&cache, 64 * MIB);
+    let l = Layout::from_size_align(16 * MIB, 16).unwrap();
+    let a = arena.try_alloc(l).unwrap();
+    assert_eq!(PROBES.load(Ordering::Relaxed), 0);
+    assert_eq!(HINTS.load(Ordering::Relaxed), 0);
+    let b = arena.try_alloc(l).unwrap();
+    let c = arena.try_alloc(l).unwrap();
+    assert_eq!(PROBES.load(Ordering::Relaxed), 2);
+    assert_eq!(HINTS.load(Ordering::Relaxed), 16 * MIB);
+    for p in [a, b, c] {
+        unsafe { arena.deallocate(p, l) };
+    }
+    assert_eq!(cache.collect(), 3 * REGION);
+}
+
+#[test]
+fn paused_advisor_does_not_block_returns_or_separate_allocations() {
+    static GATE: OnceLock<Barrier> = OnceLock::new();
+    unsafe fn dense(_: NonNull<u8>) -> bool {
+        let gate = GATE.get().unwrap();
+        gate.wait();
+        gate.wait();
+        false
+    }
+    unsafe fn prepare(_: NonNull<u8>, _: usize) {}
+
+    let gate = GATE.get_or_init(|| Barrier::new(2));
+    let source = Backing::default();
+    // SAFETY: this test advisor only coordinates the two contexts.
+    let cache = unsafe {
+        CachedSource::<_, 1>::with_idle_limit(&source, 0)
+            .with_region_advice(RegionAdvisor { dense, prepare })
+    };
+    let arena = Arena::new(&cache, 32 * MIB);
+    let l = Layout::from_size_align(4 * MIB, 16).unwrap();
+    let first = arena.try_alloc(l).unwrap();
+    thread::scope(|scope| {
+        let t = scope.spawn(|| {
+            let second = arena.try_alloc(l).unwrap();
+            unsafe { arena.deallocate(second, l) };
+        });
+        gate.wait();
+        unsafe { arena.deallocate(first, l) };
+        let fallback = arena.try_alloc(l);
+        let held = cache.reserved();
+        if let Some(p) = fallback {
+            unsafe { arena.deallocate(p, l) };
+        }
+        let after = cache.reserved();
+        gate.wait();
+        t.join().unwrap();
+        assert!(fallback.is_some() && held >= REGION + l.size());
+        assert_eq!(after, REGION);
+    });
+    assert_eq!(arena.reserved(), 0);
+    assert_eq!(cache.reserved(), 0);
+}
 
 struct Limited {
     backing: Backing,
