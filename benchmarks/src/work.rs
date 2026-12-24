@@ -55,7 +55,7 @@ fn mixed(a: impl Alloc, n: usize, seed: usize, name: &str) -> Sample {
             }
             _ => SIZES[value % SIZES.len()],
         };
-        let timed = sample && i % 32 == 0;
+        let timed = sample && i.is_multiple_of(32);
         let start = timed.then(Instant::now);
         if let Some(old) = slots[index].take() {
             old.free(a);
@@ -116,7 +116,7 @@ pub fn run(a: impl Alloc, name: &str, scale: usize, worker: usize) -> Sample {
                 let (size, align) = if name == "medium" {
                     ([4097, 8192, 16384, 32769, 65536, 131072][i % 6], 16)
                 } else {
-                    (3000, if i % 8 == 0 { 65536 } else { 4096 })
+                    (3000, if i.is_multiple_of(8) { 65536 } else { 4096 })
                 };
                 let b = Block::new(a, size, align);
                 b.touch();

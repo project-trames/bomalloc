@@ -112,7 +112,9 @@ pub fn measure(a: impl Alloc, allocator: &str, case: &str, threads: usize) {
         b.touch_pages();
         b.touch();
         requested += size;
-        if (case == "pinned" && i % 64 == 0) || (case == "fragmented" && i % 32 == 0) {
+        if (case == "pinned" && i.is_multiple_of(64))
+            || (case == "fragmented" && i.is_multiple_of(32))
+        {
             survivors.push(b);
             kept += size;
         } else {

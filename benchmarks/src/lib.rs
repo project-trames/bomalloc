@@ -28,7 +28,8 @@ fn json(input: &str, rounds: usize) -> (usize, u64) {
         let mut entries: Vec<Value> = serde_json::from_str(black_box(input)).unwrap();
         assert_eq!(entries.len(), RECORDS);
         for entry in &mut entries {
-            entry["visible"] = Value::Bool((entry["id"].as_u64().unwrap() + r as u64) % 2 == 0);
+            entry["visible"] =
+                Value::Bool((entry["id"].as_u64().unwrap() + r as u64).is_multiple_of(2));
         }
         let bytes = serde_json::to_vec(&entries).unwrap();
         checksum += black_box(bytes).len() as u64;
