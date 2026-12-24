@@ -40,6 +40,10 @@ applies only to this cache. When busy or full, independent mappings
 still serve requests. `GLOBAL.reserved()` includes entire regions even
 when partially used.
 `GLOBAL.collect()` releases empty regions and advises idle groups.
+For repeated requests above 16 MiB through 64 MiB aligned to at most
+4 KiB, the hosted heap may hold one more mapping of up to 64 MiB plus
+a 4 KiB prefix. The first return releases the mapping. The next ordinary
+backing request or explicit collection drains this spare.
 `Arena::new(OsSource, limit)` bypasses this cache for exact backing charges.
 See the [retention policy](docs/ownership.md#retention-policy) for details.
 

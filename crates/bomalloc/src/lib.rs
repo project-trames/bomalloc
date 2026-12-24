@@ -12,6 +12,7 @@
 //! All instances use the same arena. For explicit limits create an
 //! [`Arena`] with [`OsSource`] and keep a [`Local`] per worker instead.
 
+mod host;
 mod os;
 pub use bomalloc_core::{
     Advice, Arena, BufferedLocal, CachedSource, Local, PageRun, SegmentSource,
@@ -22,8 +23,8 @@ use std::alloc::{GlobalAlloc, Layout};
 use std::cell::RefCell;
 use std::ptr::{NonNull, null_mut};
 
-type SharedSource = &'static CachedSource<OsSource, 8>;
-static SOURCE: CachedSource<OsSource, 8> = CachedSource::with_idle_limit(OsSource, 1);
+type SharedSource = &'static host::Host;
+static SOURCE: host::Host = host::Host::new();
 static HEAP: Arena<SharedSource> = Arena::new(&SOURCE, usize::MAX);
 
 thread_local! {

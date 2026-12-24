@@ -189,7 +189,7 @@ are outside this sweep.
 
 ### Large mappings
 
-The hosted heap wraps its OS source in `CachedSource<OsSource, 8>`.
+The hosted heap uses `CachedSource<OsSource, 8>` for large runs.
 Up to eight independent regions reuse the same 512-bit page map with 64 KiB
 units. The first eight logical indices are omitted from each mapping
 because the maps are external. Each region can hold 504 units. A visitor
@@ -218,6 +218,28 @@ of its alignment. The global reserved-byte snapshot counts backing
 requests before OS page rounding. A quota on a core arena backed by a
 cached source counts requests into that source. Use an uncached source
 when the backing limit must include all retained storage.
+
+### Repeated huge requests
+
+The hosted adapter can retain one independent mapping after a burst of
+requests above 16 MiB through 64 MiB with alignment up to 4 KiB. All
+such mappings have a 4 KiB prefix containing the original capacity.
+Rounding the payload up to 4 KiB allows smaller and differently aligned
+requests to reuse it. The maximum spare charge is 64 MiB plus 4 KiB.
+The run cache, explicit arenas and over-aligned requests keep their
+existing layout rules.
+
+The first return following a drain releases the mapping and sets a
+relaxed policy hint. Later returns can publish one mapping using a
+release compare-exchange on an empty slot. Failed publishers unmap
+their own buffers. Only an acquire exchange removing the pointer can
+read the capacity, reissue the range or unmap it. A too-small spare
+is released before mapping a replacement. Both collection and an
+ordinary source acquisition drain the spare and reset the hint.
+Concurrent returns may refill the slot during a drain. No clock or
+background work runs on idle threads, so an inactive process can keep
+the spare until the next such event. Explicit collection also drains
+the ordinary large regions.
 
 ## Returning borrowed pointers
 
