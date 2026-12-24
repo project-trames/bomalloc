@@ -1,31 +1,54 @@
 //! Atomic transitions shared verbatim with tests/loom.rs. All non-atomic
 //! storage remains with the caller, including the producer's private link.
 use super::atomics::{AtomicPtr, AtomicU64, Ordering::*};
-use core::ptr::null_mut;
 
-/// Producers only copy the observed head. A failed CAS never gives the
-/// producer permission to follow that pointer.
+/// Slice-relative byte offsets fit in 16 bits. A count of zero encodes
+/// an empty queue, so offset zero remains available to the first block.
+/// Transferring both ends and the count allows a constant-time splice.
+#[derive(Clone, Copy)]
+pub(crate) struct Chain {
+    pub first: u16,
+    pub last: u16,
+    pub count: u16,
+}
+
+impl Chain {
+    fn unpack(word: u64) -> Self {
+        Self {
+            first: word as u16,
+            last: (word >> 16) as u16,
+            count: (word >> 32) as u16,
+        }
+    }
+    fn pack(self) -> u64 {
+        self.first as u64 | ((self.last as u64) << 16) | ((self.count as u64) << 32)
+    }
+}
+
 #[inline]
-pub(crate) fn send<T>(head: &AtomicPtr<T>, block: *mut T, mut link: impl FnMut(*mut T)) {
+pub(crate) fn send(head: &AtomicU64, chain: Chain, mut link: impl FnMut(Option<u16>)) {
     let mut prior = head.load(Relaxed);
     loop {
-        link(prior);
-        match head.compare_exchange_weak(prior, block, Release, Relaxed) {
+        let old = Chain::unpack(prior);
+        link((prior != 0).then_some(old.first));
+        let merged = Chain {
+            first: chain.first,
+            last: if prior == 0 { chain.last } else { old.last },
+            count: old.count + chain.count,
+        };
+        match head.compare_exchange_weak(prior, merged.pack(), Release, Relaxed) {
             Ok(_) => return,
             Err(actual) => prior = actual,
         }
     }
 }
 
-/// Only one consumer can detach a chain. The relaxed read is a hint. A
-/// missed publication stays outstanding and can be consumed later.
 #[inline]
-pub(crate) fn receive<T>(head: &AtomicPtr<T>) -> *mut T {
-    if head.load(Relaxed).is_null() {
-        null_mut()
-    } else {
-        head.swap(null_mut(), Acquire)
+pub(crate) fn receive(head: &AtomicU64) -> Option<Chain> {
+    if head.load(Relaxed) == 0 {
+        return None;
     }
+    Some(Chain::unpack(head.swap(0, Acquire)))
 }
 
 /// Only the directory visitor can set a lease. Publication to the next

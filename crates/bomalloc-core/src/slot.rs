@@ -2,18 +2,24 @@
 use crate::protocol;
 use core::cell::UnsafeCell;
 use core::ptr::{self, null_mut};
-use core::sync::atomic::AtomicPtr;
+use core::sync::atomic::AtomicU64;
 
 use crate::SLICE_SIZE;
 use crate::class::Class;
 
+// Keep the producer inbox off the consumer's write-intensive line,
+// including on CPUs with 128-byte cache lines. All slots still fit
+// entirely inside the existing 32 KiB segment header.
+#[repr(C)]
 pub(crate) struct Slot {
-    incoming: AtomicPtr<u8>,
+    incoming: AtomicU64,
     state: UnsafeCell<State>,
 }
 
+#[repr(align(128))]
 pub(crate) struct State {
     class: usize,
+    base: *mut u8,
     bump: *mut u8,
     free: *mut u8,
     fresh: u16,
@@ -25,9 +31,10 @@ pub(crate) struct State {
 impl Slot {
     pub const fn new() -> Self {
         Self {
-            incoming: AtomicPtr::new(null_mut()),
+            incoming: AtomicU64::new(0),
             state: UnsafeCell::new(State {
                 class: 0,
+                base: null_mut(),
                 bump: null_mut(),
                 free: null_mut(),
                 fresh: 0,
@@ -42,28 +49,43 @@ impl Slot {
         self.state.get()
     }
 
-    // SAFETY: block belongs to this slot, is outstanding and exclusively
-    // owned by the caller. A successful CAS is the last access to the slot.
-    pub unsafe fn publish(slot: *const Self, block: *mut u8) {
+    // SAFETY: the caller owns this nonempty chain of outstanding blocks
+    // from one slot. The tail link can be uninitialized. A successful
+    // CAS is the last access to the slot or any of the blocks.
+    pub unsafe fn publish(slot: *const Self, block: *mut u8, tail: *mut u8, count: u16) {
         // SAFETY: the block keeps the entire segment live through publication.
         let head = unsafe { &(*slot).incoming };
-        protocol::send(head, block, |prior| {
-            // SAFETY: every class fits and aligns a pointer. All links
-            // are within the same allocation.
-            unsafe { block.cast::<*mut u8>().write(prior) };
+        let offset = (block.addr() % SLICE_SIZE) as u16;
+        let chain = protocol::Chain {
+            first: offset,
+            last: (tail.addr() % SLICE_SIZE) as u16,
+            count,
+        };
+        protocol::send(head, chain, |prior| {
+            // SAFETY: every class fits and aligns a pointer. Compute the
+            // link from this same allocation, without following the old head.
+            let next = prior.map_or(null_mut(), |n| {
+                block.map_addr(|a| (a & !(SLICE_SIZE - 1)) + n as usize)
+            });
+            unsafe { tail.cast::<*mut u8>().write(next) };
         });
     }
 
     // SAFETY: caller holds exclusive access to the consumer state.
     pub unsafe fn drain(&self) {
-        let mut block = protocol::receive(&self.incoming);
-        // SAFETY: the swap hands over a disjoint chain from the producers.
-        let state = unsafe { &mut *self.state.get() };
-        while !block.is_null() {
-            // SAFETY: each node was initialized before its release CAS.
-            let next = unsafe { block.cast::<*mut u8>().read() };
-            unsafe { state.put(block) };
-            block = next;
+        let Some(chain) = protocol::receive(&self.incoming) else {
+            return;
+        };
+        // SAFETY: the acquire exchange transfers every published node and
+        // the count. Both offsets name blocks in this same active slice.
+        unsafe {
+            let state = &mut *self.state.get();
+            let tail = state.base.add(chain.last as usize);
+            if !state.free.is_null() {
+                tail.cast::<*mut u8>().write(state.free);
+            }
+            state.free = state.base.add(chain.first as usize);
+            state.outstanding -= chain.count;
         }
     }
 }
@@ -74,6 +96,7 @@ impl State {
     pub unsafe fn start(&mut self, class: Class, base: *mut u8) {
         debug_assert!(self.idle());
         self.class = class.index;
+        self.base = base;
         self.bump = base;
         self.free = null_mut();
         self.fresh = (SLICE_SIZE / class.stride) as u16;

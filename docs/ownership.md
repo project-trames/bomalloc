@@ -31,10 +31,21 @@ on flush or drop. An unleased nonempty slice retains its class. A visitor
 may adopt it after observing the release of its lease bit with acquire
 ordering. A matching lease, not a thread ID, identifies a local return.
 
-A remote producer writes a link into its exclusively owned block and
-performs a release CAS on the slice inbox. It never dereferences the old
+The normal local publishes a remote free immediately. The hosted heap
+uses `Arena::local_batched()`, which keeps one private chain of at most
+16 blocks and 16 KiB. A different target, a full batch, a refill, a flush
+or local destruction publishes the chain. A parked caller must flush to
+make a partial batch available to other contexts.
+
+The inbox is a single 64-bit word containing two 16-bit byte offsets and
+a count. Offset zero is a valid block. An empty inbox is the all-zero
+word. The smallest stride is 16 bytes, so even a full slice has at most
+2048 entries. A remote producer writes the prior head into the last
+block of its private chain and performs a release CAS on the inbox. It never dereferences the old
 head. After a failed CAS it rewrites its own link and retries. The single
-consumer detaches a complete list by acquire exchange. All producers pin
+consumer detaches a complete list by acquire exchange. It can splice the
+tail onto its free list and subtract the count without scanning the list.
+The slot base retains the provenance of the same segment allocation. All producers pin
 the same segment through their outstanding blocks. Even if a head address
 returns, the producer only links to the current head within that allocation.
 It never attempts to restore a previously observed successor.
@@ -64,10 +75,26 @@ request. Kernel integrations must separately handle reentrancy, execution
 context exclusion, frame lifetime, and page table or device pins. The
 allocator does not infer physical ownership from a virtual address.
 
+## Discard and reuse
+
+On collection, sources opting into `SegmentSource::ADVISE` can reclaim
+the backing of whole idle 32 KiB slices even in a live segment. The
+visitor marks only slices that were touched since the previous discard.
+A successful reservation in a discarded slice first requests reuse. Both
+callbacks must keep the address range accessible even if the hint fails.
+
+The visitor transfers exclusive access to the territory to a temporary
+list, sets an advising flag, then drops the shard guard. Adjacent ranges
+are coalesced and the source is called outside the guard. Visitors skip
+the pinned segment until the last callback releases the flag. Existing
+leases and remote publications may continue on other slices. No live
+object shares an advised range. The full segment can still be released
+regardless of which idle slices were previously discarded.
+
 ## Verification boundaries
 
 `tests/loom.rs` compiles the same `src/protocol.rs` as the allocator with
-Loom atomics. It explores two producers and one drain, a reused
+Loom atomics. It explores single and batched producers racing a drain, a reused
 inbox head, final release racing a handoff, concurrent lease drops in the
 same word, page returns sharing a word, and a prepend racing removal.
 It uses opaque node identities and tracked cells. It does not simulate a
@@ -78,5 +105,5 @@ For local verification with a nightly toolchain and Miri installed:
 
 ```sh
 cargo test --locked --release --test loom
-MIRIFLAGS=-Zmiri-strict-provenance cargo miri test --locked --test concurrent --test behavior --test reuse
+MIRIFLAGS=-Zmiri-strict-provenance cargo miri test --locked --test concurrent --test behavior --test reuse --test batch --test advice
 ```

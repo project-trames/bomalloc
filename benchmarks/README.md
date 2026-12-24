@@ -42,6 +42,8 @@ wall time by total completed lifetimes across workers.
 | zero | Zeroed 128 B to 64 KiB, verify and dirty one byte per 4096 B |
 | resize | 48 B, eight resizes up to 64 KiB and down to 128 B, check preservation |
 | large | 2, 3 and 4 MiB, write one byte per 4096 B, immediate release |
+| large-random | Replace one of six live allocations of 1–12 MiB and write every 4096 B |
+| remote / striped | Free previously allocated and touched 64-byte objects on other threads, in contiguous partitions or round-robin stripes. Allocation is outside timing |
 | handoff / fanout / fanin | One to one / one to four / four to one, bounded channels with batches of 64 objects of 64 bytes |
 | ring | Four workers each allocate and release a neighbor's batch |
 | churn | 128 short-lived workers per scale unit, 512 objects each |
@@ -54,7 +56,8 @@ controller. For mixed and latency it denotes simultaneous workers.
 
 The burst case touches 16,384 4 KiB objects, then frees all. Pinned holds
 one of every 64 until after trim. The full measurement is a snapshot, not
-a high-water mark. Raw values are process RSS in bytes. The table subtracts
+a high-water mark. Raw values include process RSS in bytes. On Darwin,
+the new runner also records physical footprint from `proc_pid_rusage`. The table subtracts
 each process's initial RSS. Idle is measured before explicit collection.
 For trim the runner calls bomalloc collect, mi_collect(true), jemalloc
 thread-cache flush plus all-arena purge, or the system allocator's pressure

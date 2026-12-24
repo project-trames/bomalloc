@@ -16,12 +16,13 @@ NAMES = ["bo", "mi", "je", "sys"]
 CASES = [("tiny", 1), ("hot", 1), ("page", 1), ("bulk", 1),
          ("mixed", 1), ("mixed", 2), ("mixed", 4), ("mixed", 8),
          ("latency", 1), ("latency", 4), ("medium", 1), ("aligned", 1),
-         ("zero", 1), ("resize", 1), ("large", 1), ("handoff", 2),
+         ("zero", 1), ("resize", 1), ("large", 1), ("large-random", 1),
+         ("remote", 1), ("remote", 4), ("striped", 4), ("handoff", 2),
          ("fanout", 5), ("fanin", 5), ("ring", 4), ("churn", 1),
          ("burst", 1), ("pinned", 1)]
 KEYS = ["case", "threads", "round", "order", "allocator", "operations",
         "elapsed_ns", "p50_ns", "p99_ns", "before", "full", "freed", "idle",
-        "trimmed", "final"]
+        "trimmed", "final", "fp_before", "fp_full", "fp_freed", "fp_idle", "fp_trimmed", "fp_final"]
 
 
 def digest():
@@ -100,6 +101,7 @@ def report(out):
               "RSS can include reclaimable pages.", "",
               "| Case | Allocator | Full | Freed | Idle | Trim | Final |",
               "| --- | --- | ---: | ---: | ---: | ---: | ---: |"]
+    footprint = []
     for case, n in meta["cases"]:
         cells = [groups[case, n, a] for a in NAMES]
         for rows in cells:
@@ -109,6 +111,14 @@ def report(out):
                 values = [stats.median((r[k] - r["before"]) / 2**20 for r in rows)
                           for k in ("full", "freed", "idle", "trimmed", "final")]
                 memory.append(f"| {case} | {a} | " + " | ".join(f"{v:.2f}" for v in values) + " |")
+                if rows[0].get("fp_before", 0):
+                    if not footprint:
+                        footprint = ["", "## Darwin physical footprint growth in MiB", "",
+                                     "Sampled using proc_pid_rusage at the same points as RSS.", "",
+                                     memory[5], memory[6]]
+                    values = [stats.median((r["fp_" + k] - r["fp_before"]) / 2**20 for r in rows)
+                              for k in ("full", "freed", "idle", "trimmed", "final")]
+                    footprint.append(f"| {case} | {a} | " + " | ".join(f"{v:.2f}" for v in values) + " |")
             continue
         assert len({r["operations"] for cell in cells for r in cell}) == 1
         costs = [[r["elapsed_ns"] / r["operations"] for r in rows] for rows in cells]
@@ -120,7 +130,7 @@ def report(out):
             for a, rows in zip(NAMES, cells):
                 p50, p99 = [stats.median(r[k] for r in rows) for k in ("p50_ns", "p99_ns")]
                 latency.append(f"| {n} | {a} | {p50:.0f} | {p99:.0f} |")
-    (out / "README.md").write_text("\n".join(lines + latency + memory) + "\n")
+    (out / "README.md").write_text("\n".join(lines + latency + memory + footprint) + "\n")
 
 
 if __name__ == "__main__":

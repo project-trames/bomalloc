@@ -118,6 +118,25 @@ pub fn run(a: impl Alloc, name: &str, scale: usize, worker: usize) -> Sample {
             }
             n
         }
+        "large-random" => {
+            let n = 64 * scale;
+            let mut seed = 173_u64 as usize + worker;
+            let mut live: [Option<Block>; 6] = std::array::from_fn(|_| None);
+            for i in 0..n {
+                let slot = &mut live[i % 6];
+                if let Some(prior) = slot.take() {
+                    prior.free(a);
+                }
+                let size = (1 << 20) + 1 + next(&mut seed) % (11 << 20);
+                let b = Block::new(a, size, 16);
+                b.touch_pages();
+                *slot = Some(b);
+            }
+            for block in live.into_iter().flatten() {
+                block.free(a);
+            }
+            n
+        }
         "large" => {
             let n = 128 * scale;
             for i in 0..n {

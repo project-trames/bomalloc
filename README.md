@@ -17,6 +17,14 @@ Use `GLOBAL.flush()` before a long park and `GLOBAL.collect()` under memory
 pressure. The explicit `Arena::new(OsSource, limit)` interface supports
 independent limits. Allocation during TLS teardown uses the same arena.
 
+The hosted allocator can coalesce up to 16 remote returns or 16 KiB
+per thread. The explicit core opts in with `Arena::local_batched()`.
+Collection also advises whole idle slices inside pinned segments. It
+cannot take another active thread's leases. Direct allocations in the
+hosted heap may reuse one mapping per size bucket from 1.5 to 8 MiB,
+up to 24.5 MiB retained in total until collection. The explicit
+`OsSource` does not cache direct mappings.
+
 `cargo build --release -p bomalloc-ffi` produces shared and static libraries.
 The [C header](include/bomalloc.h) defines a prefixed version 2 ABI. C
 allocations store the requested size and alignment in a private prefix,
@@ -69,7 +77,7 @@ must be explicitly freed. All pointer lifetimes end no later than arena drop.
 The library is opt-in. It does not change Trames or own guest frames. The core implements
 exclusive small-object leases, remote publication, adoption of unleased
 slices, bounded backing charges, and cooperative reclamation. It does not
-yet implement adaptive batching or hardware topology policy.
+yet implement automatic hardware topology discovery.
 
 Read [the ownership protocol](docs/ownership.md) before implementing a
 source or changing synchronization. In particular, a busy directory shard

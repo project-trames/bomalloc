@@ -4,10 +4,13 @@ use core::ptr::{NonNull, null_mut};
 use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
 use crate::protocol;
-use crate::segment::{Header, Visit};
+use crate::segment::{AdviceList, Header, Visit};
+use crate::{Advice, SegmentSource};
 
 pub(crate) const SHARDS: usize = 16;
 
+// Visitors to unrelated chains should not invalidate one another.
+#[repr(align(128))]
 struct Shard {
     head: AtomicPtr<Header>,
     visiting: AtomicBool,
@@ -55,16 +58,17 @@ impl Guard<'_> {
             if next == current {
                 break;
             }
-            let mut visit = unsafe { Visit::existing(base) };
-            if let Some(value) = f(&mut visit) {
-                return Some(value);
+            if let Some(mut visit) = unsafe { Visit::existing(base) } {
+                if let Some(value) = f(&mut visit) {
+                    return Some(value);
+                }
             }
             current = next;
         }
         None
     }
 
-    fn detach_empty(&mut self) -> *mut Header {
+    fn detach_empty<S: SegmentSource>(&mut self, pending: &mut AdviceList) -> *mut Header {
         let mut retired = null_mut();
         let mut link = &self.0.head;
         let mut current = link.load(Ordering::Acquire);
@@ -76,15 +80,20 @@ impl Guard<'_> {
             if next == current {
                 break;
             }
-            let mut visit = unsafe { Visit::existing(base) };
-            if visit.empty() && protocol::unlink(link, current, next) {
-                next_link.store(retired, Ordering::Relaxed);
-                retired = current;
-            } else {
-                // A concurrent prepend won. Keep this node reachable until
-                // a later pass; the remainder of the chain is still stable.
-                link = next_link;
+            if let Some(mut visit) = unsafe { Visit::existing(base) } {
+                if visit.empty() {
+                    if protocol::unlink(link, current, next) {
+                        next_link.store(retired, Ordering::Relaxed);
+                        retired = current;
+                        current = next;
+                        continue;
+                    }
+                    // A concurrent prepend won, so defer this head.
+                } else if S::ADVISE {
+                    visit.schedule(pending, Advice::Discard);
+                }
             }
+            link = next_link;
             current = next;
         }
         retired
@@ -123,11 +132,13 @@ impl Directory {
         self.0[index % SHARDS].push(new);
     }
 
-    pub fn collect(&self, mut release: impl FnMut(NonNull<u8>)) {
+    pub fn collect<S: SegmentSource>(&self, source: &S, mut release: impl FnMut(NonNull<u8>)) {
         for shard in &self.0 {
             if let Some(mut guard) = shard.enter() {
-                let retired = guard.detach_empty();
+                let mut pending = AdviceList::new();
+                let retired = guard.detach_empty::<S>(&mut pending);
                 drop(guard);
+                pending.run(source, Advice::Discard);
                 // SAFETY: only detached and empty segments are retired.
                 unsafe { release_chain(retired, &mut release) };
             }

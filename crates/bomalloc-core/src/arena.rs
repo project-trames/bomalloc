@@ -5,12 +5,21 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use crate::SEGMENT_SIZE;
 use crate::class::{CLASSES, Class, Route, route};
 use crate::directory::Directory;
-use crate::segment::{self, Lease, Visit};
+use crate::segment::{self, AdviceList, Lease, Visit};
 
 const SEGMENT: Layout = match Layout::from_size_align(SEGMENT_SIZE, SEGMENT_SIZE) {
     Ok(layout) => layout,
     Err(_) => panic!("invalid segment geometry"),
 };
+
+/// Advisory changes to a contiguous group of whole idle slices.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum Advice {
+    /// The contents may be discarded. Keep the address range mapped.
+    Discard,
+    /// The arena will use these slices again.
+    Reuse,
+}
 
 /// Backing memory for pooled segments and direct allocations.
 ///
@@ -23,6 +32,18 @@ const SEGMENT: Layout = match Layout::from_size_align(SEGMENT_SIZE, SEGMENT_SIZE
 /// release on a different thread. A source must not unwind or recursively
 /// call the arena it backs.
 pub unsafe trait SegmentSource {
+    /// Enable discard and reuse callbacks for fully idle slices.
+    const ADVISE: bool = false;
+
+    /// Notify the source about an idle range. Both hints must leave the
+    /// mapping immediately readable and writable. A source can ignore them.
+    ///
+    /// # Safety
+    ///
+    /// The arena exclusively owns this slice-aligned subrange of a live
+    /// segment for this call. The source must not touch adjacent ranges.
+    unsafe fn advise(&self, _ptr: NonNull<u8>, _length: usize, _advice: Advice) {}
+
     /// Obtain uninitialized storage, or return `None` without side effects.
     fn acquire(&self, layout: Layout) -> Option<NonNull<u8>>;
 
@@ -68,6 +89,19 @@ impl<S: SegmentSource> Arena<S> {
             arena: self,
             hot: [const { None }; CLASSES],
             hint: 0,
+            pending: segment::Pending::new(false),
+        }
+    }
+
+    /// Keep one private chain for consecutive remote returns to a single
+    /// slice. Limited to 16 objects or 16 KiB. Flush before parking so
+    /// other contexts can reuse them. A plain local publishes immediately.
+    pub const fn local_batched(&self) -> Local<'_, S> {
+        Local {
+            arena: self,
+            hot: [const { None }; CLASSES],
+            hint: 0,
+            pending: segment::Pending::new(true),
         }
     }
 
@@ -110,7 +144,15 @@ impl<S: SegmentSource> Arena<S> {
         hint: &mut usize,
         mut request: impl FnMut(&mut Visit) -> Option<T>,
     ) -> Option<T> {
-        if let Some(value) = self.directory.find(hint, &mut request) {
+        let mut pending = AdviceList::new();
+        if let Some(value) = self.directory.find(hint, |visit| {
+            let result = request(visit)?;
+            if S::ADVISE {
+                visit.schedule(&mut pending, Advice::Reuse);
+            }
+            Some(result)
+        }) {
+            pending.run(&self.source, Advice::Reuse);
             return Some(value);
         }
         let raw = self.acquire(SEGMENT)?;
@@ -150,7 +192,7 @@ impl<S: SegmentSource> Arena<S> {
     /// segments. Skips busy shards. Returns bytes given back to the source.
     pub fn collect(&self) -> usize {
         let mut bytes = 0;
-        self.directory.collect(|base| {
+        self.directory.collect(&self.source, |base| {
             // SAFETY: this segment has been detached after proving it empty.
             unsafe { self.release(base, SEGMENT) };
             bytes += SEGMENT_SIZE;
@@ -175,11 +217,13 @@ pub struct Local<'a, S: SegmentSource> {
     arena: &'a Arena<S>,
     hot: [Option<Lease>; CLASSES],
     hint: usize,
+    pending: segment::Pending,
 }
 
 impl<S: SegmentSource> Local<'_, S> {
     /// Relinquish all leases without waiting for live objects or producers.
     pub fn flush(&mut self) {
+        self.pending.flush();
         for lease in &mut self.hot {
             *lease = None;
         }
@@ -187,7 +231,7 @@ impl<S: SegmentSource> Local<'_, S> {
 
     /// Allocate uninitialized storage. Zero size returns `None`. On a miss
     /// under pressure, relinquish leases and collect before retrying once.
-    #[inline]
+    #[inline(always)]
     pub fn try_alloc(&mut self, layout: Layout) -> Option<NonNull<u8>> {
         if layout.size() == 0 {
             return None;
@@ -199,8 +243,22 @@ impl<S: SegmentSource> Local<'_, S> {
                     return Some(block);
                 }
             }
+        }
+        self.miss(layout)
+    }
+
+    #[inline(never)]
+    fn miss(&mut self, layout: Layout) -> Option<NonNull<u8>> {
+        let route = route(layout);
+        if let Route::Small(class) = route {
+            if let Some(lease) = &mut self.hot[class.index] {
+                if let Some(block) = NonNull::new(lease.receive(class)) {
+                    return Some(block);
+                }
+            }
             self.hot[class.index] = None;
         }
+        self.pending.flush();
         self.slow(route, layout).or_else(|| {
             self.flush();
             self.arena.collect();
@@ -283,7 +341,7 @@ impl<S: SegmentSource> Local<'_, S> {
     ///
     /// Same requirements as [`Arena::deallocate`]. The allocating local need
     /// not be the same, but the arena must match.
-    #[inline]
+    #[inline(always)]
     pub unsafe fn deallocate(&mut self, ptr: NonNull<u8>, layout: Layout) {
         if let Route::Small(class) = route(layout) {
             if let Some(lease) = &mut self.hot[class.index] {
@@ -292,6 +350,9 @@ impl<S: SegmentSource> Local<'_, S> {
                     return;
                 }
             }
+            // SAFETY: the caller transferred this block and no local
+            // lease accepted it. It pins its original slice until drained.
+            return unsafe { self.pending.push(ptr.as_ptr(), class) };
         }
         // SAFETY: the local path did not consume the object.
         unsafe { self.arena.deallocate(ptr, layout) };

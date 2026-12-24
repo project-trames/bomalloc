@@ -14,18 +14,37 @@ pub(crate) struct Class {
     pub stride: usize,
 }
 
+// Round to the requested alignment before indexing. Every class step is
+// a power of two, so rounding again to its stride preserves that alignment.
+const TABLE: [Class; PAGE_SIZE / MIN] = {
+    let mut classes = [Class {
+        index: 0,
+        stride: MIN,
+    }; PAGE_SIZE / MIN];
+    let mut i = 0;
+    let mut stride = MIN;
+    let mut index = 0;
+    while i < classes.len() {
+        if i * MIN >= stride {
+            let band = if stride < FIRST {
+                0
+            } else {
+                stride.ilog2() - FIRST.ilog2()
+            };
+            stride += MIN << band;
+            index += 1;
+        }
+        classes[i] = Class { index, stride };
+        i += 1;
+    }
+    assert!(index + 1 == CLASSES && stride == PAGE_SIZE);
+    classes
+};
+
 impl Class {
     #[inline]
     fn new(size: usize, align: usize) -> Self {
-        // After eight linear classes use eight equal steps per doubling.
-        // The maximum of two powers of two satisfies both constraints.
-        let band = (size - 1).max(FIRST).ilog2() - FIRST.ilog2();
-        let step = MIN << band;
-        let stride = size.next_multiple_of(align.max(step));
-        let band = (stride - 1).max(FIRST).ilog2() - FIRST.ilog2();
-        let unit = MIN << band;
-        let index = band as usize * LINEAR + stride / unit - 1;
-        Self { index, stride }
+        TABLE[((size - 1) | (align - 1)) / MIN]
     }
 }
 

@@ -32,16 +32,21 @@ fn consumers_race_refill_and_reclamation() {
         let finish = Finish(done);
         let mut senders = Vec::new();
         let mut threads = Vec::new();
-        for _ in 0..workers {
+        for worker in 0..workers {
             let (tx, rx) = mpsc::sync_channel::<(Owned, u8)>(32);
             senders.push(tx);
             threads.push(scope.spawn(move || {
+                let mut local = if worker % 2 == 0 {
+                    arena.local_batched()
+                } else {
+                    arena.local()
+                };
                 for (object, pattern) in rx {
                     let (p, l) = object.into_parts();
                     unsafe {
                         assert_eq!(p.as_ptr().read(), pattern);
                         assert_eq!(p.as_ptr().add(l.size() - 1).read(), pattern);
-                        arena.deallocate(p, l);
+                        local.deallocate(p, l);
                     }
                 }
             }));

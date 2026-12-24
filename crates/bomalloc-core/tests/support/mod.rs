@@ -47,9 +47,11 @@ impl Drop for Backing {
 
 // NonNull is deliberately !Send. This test wrapper transfers exclusive
 // ownership of one allocation within a scoped thread group.
+#[allow(dead_code)]
 pub struct Owned(NonNull<u8>, Layout);
 unsafe impl Send for Owned {}
 
+#[allow(dead_code)]
 impl Owned {
     pub fn new(ptr: NonNull<u8>, layout: Layout) -> Self {
         assert_eq!(ptr.as_ptr().addr() % layout.align(), 0);

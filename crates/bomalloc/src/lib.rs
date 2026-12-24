@@ -12,32 +12,40 @@
 //! All instances use the same arena. For explicit limits create an
 //! [`Arena`] with [`OsSource`] and keep a [`Local`] per worker instead.
 
+mod large;
 mod os;
-pub use bomalloc_core::{Arena, Local, SegmentSource};
+pub use bomalloc_core::{Advice, Arena, Local, SegmentSource};
+use large::SharedSource;
 pub use os::OsSource;
 use std::alloc::{GlobalAlloc, Layout};
 use std::cell::RefCell;
 use std::ptr::{NonNull, null_mut};
 
-static HEAP: Arena<OsSource> = Arena::new(OsSource, usize::MAX);
+static HEAP: Arena<SharedSource> = Arena::new(SharedSource, usize::MAX);
 
 thread_local! {
-    static CACHE: RefCell<Local<'static, OsSource>> = const { RefCell::new(HEAP.local()) };
+    static CACHE: RefCell<Local<'static, SharedSource>> = const { RefCell::new(HEAP.local_batched()) };
 }
 
 /// A handle to the shared hosted allocator. Suitable for `#[global_allocator]`.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BoGlobalAllocator;
 
-#[inline]
-fn with_local<R>(f: impl Fn(&mut Local<'_, OsSource>) -> R) -> R {
+#[cold]
+#[inline(never)]
+fn temporary<R>(f: impl Fn(&mut Local<'_, SharedSource>) -> R) -> R {
+    f(&mut HEAP.local())
+}
+
+#[inline(always)]
+fn with_local<R>(f: impl Fn(&mut Local<'_, SharedSource>) -> R) -> R {
     // During TLS destruction and reentrancy, use a temporary lease on the
     // same arena. No recursion guard needs a different pointer domain.
     CACHE
         .try_with(|cell| cell.try_borrow_mut().ok().map(|mut local| f(&mut local)))
         .ok()
         .flatten()
-        .unwrap_or_else(|| f(&mut HEAP.local()))
+        .unwrap_or_else(|| temporary(f))
 }
 
 impl BoGlobalAllocator {
@@ -50,12 +58,13 @@ impl BoGlobalAllocator {
     /// Other threads are not stopped. Returns the number of backing bytes released.
     pub fn collect(&self) -> usize {
         self.flush();
-        HEAP.collect()
+        HEAP.collect() + large::drain()
     }
 
-    /// Backing bytes charged by the arena, including retained free space.
+    /// Snapshot of charged arena bytes plus retained large mappings.
+    /// Excludes alignment and size rounding for live direct requests.
     pub fn reserved(&self) -> usize {
-        HEAP.reserved()
+        HEAP.reserved().saturating_add(large::cached())
     }
 }
 
@@ -67,23 +76,23 @@ fn raw(block: Option<NonNull<u8>>) -> *mut u8 {
 // SAFETY: each request goes to the same static arena. The source maps OS
 // pages directly and the local cache is inline. No operation unwinds on OOM.
 unsafe impl GlobalAlloc for BoGlobalAllocator {
-    #[inline]
+    #[inline(always)]
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         raw(with_local(|l| l.try_alloc(layout)))
     }
 
-    #[inline]
+    #[inline(always)]
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         raw(with_local(|l| l.try_alloc_zeroed(layout)))
     }
 
-    #[inline]
+    #[inline(always)]
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         // SAFETY: GlobalAlloc requires the original allocation and layout.
         with_local(|l| unsafe { l.deallocate(NonNull::new_unchecked(ptr), layout) });
     }
 
-    #[inline]
+    #[inline(always)]
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
         // SAFETY: GlobalAlloc transfers the live allocation on success.
         raw(with_local(|l| unsafe {

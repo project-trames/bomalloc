@@ -16,7 +16,7 @@ pub struct Block {
 unsafe impl Send for Block {}
 
 impl Block {
-    #[inline]
+    #[inline(always)]
     pub fn new(a: impl Alloc, size: usize, align: usize) -> Self {
         let layout = Layout::from_size_align(size, align).unwrap();
         // SAFETY: every workload uses nonzero sizes.
@@ -25,7 +25,7 @@ impl Block {
         Self { ptr, layout }
     }
 
-    #[inline]
+    #[inline(always)]
     pub fn touch(&self) {
         let p = black_box(self.ptr.as_ptr());
         // SAFETY: every block has at least one byte.
@@ -49,14 +49,14 @@ impl Block {
         assert_eq!(unsafe { p.read_volatile() }, 17);
     }
 
-    #[inline]
+    #[inline(always)]
     pub fn free(self, a: impl Alloc) {
         // SAFETY: always the same allocator, pointer, and original layout.
         unsafe { a.dealloc(self.ptr.as_ptr(), self.layout) };
     }
 }
 
-#[inline]
+#[inline(always)]
 pub fn zero(a: impl Alloc, size: usize) {
     let layout = Layout::from_size_align(size, 16).unwrap();
     // SAFETY: nonzero layout, returned to the same allocator below.

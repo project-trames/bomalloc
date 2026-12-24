@@ -38,6 +38,35 @@ pub fn measure(a: impl Alloc, name: &str, threads: usize, scale: usize) -> (Dura
         let mut handles = Vec::new();
         let n = 4096 * scale;
         match name {
+            "remote" | "striped" => {
+                // Allocate and touch on the controller before timing. Each
+                // consumer gets a contiguous partition or every Nth block.
+                let count = 262_144 * scale;
+                let mut buckets: Vec<Vec<Block>> = (0..threads)
+                    .map(|_| Vec::with_capacity(count / threads))
+                    .collect();
+                for i in 0..count {
+                    let b = Block::new(a, 64, 16);
+                    b.touch();
+                    let index = if name == "striped" {
+                        i % threads
+                    } else {
+                        i * threads / count
+                    };
+                    buckets[index].push(b);
+                }
+                for mut blocks in buckets {
+                    handles.push(scope.spawn(move || {
+                        task(&mut || {
+                            let count = blocks.len();
+                            for b in blocks.drain(..) {
+                                b.free(a);
+                            }
+                            Sample::count(count)
+                        })
+                    }));
+                }
+            }
             "handoff" | "fanout" | "fanin" => {
                 let consumers = if name == "fanout" { threads - 1 } else { 1 };
                 let producers = threads - consumers;

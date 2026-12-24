@@ -13,25 +13,46 @@ use std::ptr::{null_mut, without_provenance_mut as id};
 mod protocol;
 
 struct Inbox {
-    head: AtomicPtr<u8>,
-    links: [UnsafeCell<usize>; 2],
+    head: AtomicU64,
+    links: [UnsafeCell<usize>; 4],
 }
 
 impl Inbox {
     fn publish(&self, index: usize) {
-        protocol::send(&self.head, id(index + 1), |previous| {
-            self.links[index].with_mut(|p| unsafe { *p = previous.addr() });
+        self.publish_range(index, index);
+    }
+
+    fn publish_range(&self, index: usize, last: usize) {
+        for (i, link) in self.links.iter().enumerate().take(last).skip(index) {
+            link.with_mut(|p| unsafe { *p = i + 2 });
+        }
+        let item = protocol::Chain {
+            first: index as u16,
+            last: last as u16,
+            count: (last - index + 1) as u16,
+        };
+        protocol::send(&self.head, item, |previous| {
+            self.links[last].with_mut(|p| unsafe { *p = previous.map_or(0, |v| v as usize + 1) });
         });
     }
 
     fn drain(&self, consumed: &mut u8) {
-        let mut head = protocol::receive(&self.head).addr();
+        let Some(chain) = protocol::receive(&self.head) else {
+            return;
+        };
+        let mut head = chain.first as usize + 1;
+        let mut count = 0;
+        let mut last = None;
         while head != 0 {
             let index = head - 1;
+            last = Some(index as u16);
+            count += 1;
             assert_eq!(*consumed & (1 << index), 0);
             *consumed |= 1 << index;
             head = self.links[index].with(|p| unsafe { *p });
         }
+        assert_eq!(last, Some(chain.last));
+        assert_eq!(count, chain.count);
     }
 }
 
@@ -39,8 +60,8 @@ impl Inbox {
 fn two_producers_and_consumer_never_lose_or_duplicate_links() {
     loom::model(|| {
         let inbox = Arc::new(Inbox {
-            head: AtomicPtr::new(null_mut()),
-            links: [UnsafeCell::new(9), UnsafeCell::new(9)],
+            head: AtomicU64::new(0),
+            links: std::array::from_fn(|_| UnsafeCell::new(9)),
         });
         let a = inbox.clone();
         let b = inbox.clone();
@@ -61,8 +82,8 @@ fn lease_handoff_and_final_return_gate_retirement() {
         let leases = Arc::new(AtomicU64::new(0));
         protocol::claim(&leases, 1);
         let inbox = Arc::new(Inbox {
-            head: AtomicPtr::new(null_mut()),
-            links: [UnsafeCell::new(9), UnsafeCell::new(9)],
+            head: AtomicU64::new(0),
+            links: std::array::from_fn(|_| UnsafeCell::new(9)),
         });
         let count = Arc::new(UnsafeCell::new(0_u8));
         let old_count = count.clone();
@@ -145,8 +166,8 @@ fn prepend_and_unlink_keep_predecessor_reachable_exactly_once() {
 fn returning_the_same_head_address_preserves_a_racing_push() {
     loom::model(|| {
         let inbox = Arc::new(Inbox {
-            head: AtomicPtr::new(null_mut()),
-            links: [UnsafeCell::new(9), UnsafeCell::new(9)],
+            head: AtomicU64::new(0),
+            links: std::array::from_fn(|_| UnsafeCell::new(9)),
         });
         inbox.publish(0);
         let remote = inbox.clone();
@@ -190,5 +211,26 @@ fn dropping_distinct_leases_publishes_both_consumer_states() {
         a.join().unwrap();
         b.join().unwrap();
         assert_eq!(protocol::available(&leases, 6), 6);
+    });
+}
+
+#[test]
+fn two_private_chains_splice_without_losing_the_tail() {
+    loom::model(|| {
+        let inbox = Arc::new(Inbox {
+            head: AtomicU64::new(0),
+            links: std::array::from_fn(|_| UnsafeCell::new(9)),
+        });
+        let a = inbox.clone();
+        let b = inbox.clone();
+        let one = thread::spawn(move || a.publish_range(0, 1));
+        let two = thread::spawn(move || b.publish_range(2, 3));
+        let mut consumed = 0;
+        inbox.drain(&mut consumed);
+        assert!(matches!(consumed, 0 | 3 | 12 | 15));
+        one.join().unwrap();
+        two.join().unwrap();
+        inbox.drain(&mut consumed);
+        assert_eq!(consumed, 15);
     });
 }

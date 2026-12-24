@@ -20,7 +20,7 @@ mod protocol;
 mod segment;
 mod slot;
 
-pub use arena::{Arena, Local, SegmentSource};
+pub use arena::{Advice, Arena, Local, SegmentSource};
 
 /// Size and alignment of the backing allocation for pooled requests.
 pub const SEGMENT_SIZE: usize = 2 * 1024 * 1024;

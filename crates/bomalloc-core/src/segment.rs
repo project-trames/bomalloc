@@ -1,8 +1,9 @@
 //! The directory visitor controls unused territory. A lease controls an
 //! active slice independently, so transferring territory never moves objects.
+use crate::{Advice, SegmentSource};
 use core::cell::UnsafeCell;
 use core::ptr::NonNull;
-use core::sync::atomic::{AtomicPtr, AtomicU64};
+use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
 
 use crate::class::Class;
 use crate::pages::{Map, Returns};
@@ -14,6 +15,7 @@ pub(crate) struct Header {
     pub next: AtomicPtr<Header>,
     leases: AtomicU64,
     pages: Returns,
+    advising: AtomicBool,
     territory: UnsafeCell<Territory>,
     slots: [Slot; 64],
 }
@@ -21,54 +23,50 @@ pub(crate) struct Header {
 struct Territory {
     map: Map,
     slabs: u64,
+    pending: u64,
+    next_advice: Option<NonNull<Header>>,
 }
 
 const _: () = assert!(size_of::<Header>() <= SLICE_SIZE);
 
-pub(crate) struct Lease {
-    header: NonNull<Header>,
-    index: usize,
-}
+// A single pointer per active class. The slot comes from the original
+// segment pointer, retaining provenance over the header for lease release.
+pub(crate) struct Lease(NonNull<Slot>);
 
 impl Lease {
-    #[inline]
-    fn slot(&self) -> &Slot {
-        // SAFETY: our lease pins the segment until drop.
-        unsafe { &self.header.as_ref().slots[self.index] }
+    #[inline(always)]
+    pub fn take(&mut self, class: Class) -> *mut u8 {
+        // SAFETY: a lease pins the segment and is the unique consumer.
+        unsafe { (*self.0.as_ref().state()).take(class) }
     }
 
-    #[inline]
-    pub fn take(&mut self, class: Class) -> *mut u8 {
-        let slot = self.slot();
-        // SAFETY: this lease is the unique consumer. No mutable reference to
-        // state survives across drain.
-        unsafe {
-            let block = (*slot.state()).take(class);
-            if !block.is_null() {
-                return block;
-            }
-            slot.drain();
-            (*slot.state()).take(class)
-        }
+    pub fn receive(&mut self, class: Class) -> *mut u8 {
+        // SAFETY: no borrow of the state survives across drain.
+        unsafe { self.0.as_ref().drain() };
+        self.take(class)
     }
 
     // SAFETY: block is an outstanding small allocation in this arena.
     #[inline]
     pub unsafe fn try_put(&mut self, block: *mut u8) -> bool {
-        if base_of(block) != self.header.as_ptr() || slice_of(block) != self.index {
+        if unsafe { slot_of(block) } != self.0.as_ptr() {
             return false;
         }
         // SAFETY: identity establishes exclusive access via our lease.
-        unsafe { (*self.slot().state()).put(block) };
+        unsafe { (*self.0.as_ref().state()).put(block) };
         true
     }
 }
 
 impl Drop for Lease {
     fn drop(&mut self) {
-        // SAFETY: release all consumer writes and never touch the header
-        // again. Other leases may change concurrently, hence an RMW.
-        protocol::relinquish(unsafe { &(*self.header.as_ptr()).leases }, self.index);
+        let slot = self.0.as_ptr();
+        let header = base_of(slot.cast());
+        let offset = slot.addr() - header.addr() - core::mem::offset_of!(Header, slots);
+        let index = offset / size_of::<Slot>();
+        // SAFETY: the slot is in this segment's inline array. Publish all
+        // consumer writes and never touch the header after relinquishing.
+        protocol::relinquish(unsafe { &(*header).leases }, index);
     }
 }
 
@@ -78,16 +76,71 @@ fn base_of(block: *mut u8) -> *mut Header {
 }
 
 #[inline]
-fn slice_of(block: *mut u8) -> usize {
-    (block.addr() % SEGMENT_SIZE) / SLICE_SIZE
+unsafe fn slot_of(block: *mut u8) -> *mut Slot {
+    let index = block.addr() % SEGMENT_SIZE / SLICE_SIZE;
+    // SAFETY: only called for live allocations inside a pooled segment.
+    unsafe { &raw mut (*base_of(block)).slots[index] }
 }
 
 // SAFETY: block is a live, exclusively owned small allocation.
 pub(crate) unsafe fn return_small(block: *mut u8) {
-    // SAFETY: direct allocations never enter this path.
-    unsafe {
-        let slot = &raw const (*base_of(block)).slots[slice_of(block)];
-        Slot::publish(slot, block);
+    unsafe { Slot::publish(slot_of(block), block, block, 1) };
+}
+
+// This private chain never crosses a slice. Until its publication each
+// block is still outstanding, so the segment and the class are pinned.
+pub(crate) struct Pending {
+    first: *mut u8,
+    last: *mut u8,
+    len: u16,
+    enabled: bool,
+}
+
+impl Pending {
+    pub const fn new(enabled: bool) -> Self {
+        Self {
+            first: core::ptr::null_mut(),
+            last: core::ptr::null_mut(),
+            len: 0,
+            enabled,
+        }
+    }
+
+    // SAFETY: block is a unique outstanding allocation of this class.
+    #[inline]
+    pub unsafe fn push(&mut self, block: *mut u8, class: Class) {
+        if !self.enabled {
+            return unsafe { return_small(block) };
+        }
+        if self.len != 0 && (self.first.addr() ^ block.addr()) < SLICE_SIZE {
+            // SAFETY: both blocks are privately owned and from the same slice.
+            unsafe { block.cast::<*mut u8>().write(self.first) };
+        } else {
+            self.flush();
+            self.last = block;
+        }
+        self.first = block;
+        self.len += 1;
+        if self.len == 16 || (self.len as usize + 1) * class.stride > 16 * 1024 {
+            self.flush();
+        }
+    }
+
+    #[inline]
+    pub fn flush(&mut self) {
+        if self.len != 0 {
+            let n = core::mem::take(&mut self.len);
+            // SAFETY: the private chain owns all n blocks. The tail link
+            // will be initialized by publish. Neither pointer is used
+            // again until replaced on the first push into an empty batch.
+            unsafe { Slot::publish(slot_of(self.first), self.first, self.last, n) };
+        }
+    }
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        self.flush();
     }
 }
 
@@ -115,9 +168,12 @@ impl Visit {
             (&raw mut (*p).next).write(AtomicPtr::new(p));
             (&raw mut (*p).leases).write(AtomicU64::new(0));
             (&raw mut (*p).pages).write(Returns::new());
+            (&raw mut (*p).advising).write(AtomicBool::new(false));
             (&raw mut (*p).territory).write(UnsafeCell::new(Territory {
                 map: Map::new(),
                 slabs: 0,
+                pending: 0,
+                next_advice: None,
             }));
             let slots = (&raw mut (*p).slots).cast::<Slot>();
             for i in 0..64 {
@@ -129,8 +185,27 @@ impl Visit {
 
     // SAFETY: header is live and the shard guard excludes other visitors
     // throughout the use of this Visit.
-    pub unsafe fn existing(base: NonNull<Header>) -> Self {
-        Self { base }
+    pub unsafe fn existing(base: NonNull<Header>) -> Option<Self> {
+        // SAFETY: only this visitor can set advising. Its previous owner
+        // releases all writes when the external callbacks finish.
+        if unsafe { base.as_ref() }.advising.load(Ordering::Acquire) {
+            return None;
+        }
+        Some(Self { base })
+    }
+
+    // This must be the visitor's final operation on this territory.
+    pub fn schedule(&mut self, list: &mut AdviceList, kind: Advice) {
+        // SAFETY: only a directory visitor can transfer this territory.
+        let header = unsafe { self.base.as_ref() };
+        let area = unsafe { &mut *header.territory.get() };
+        let mask = area.map.advice(kind);
+        if mask != 0 {
+            area.pending = mask;
+            area.next_advice = list.0.replace(self.base);
+            // Published to other visitors by the guard's release store.
+            header.advising.store(true, Ordering::Relaxed);
+        }
     }
 
     pub fn into_base(self) -> NonNull<Header> {
@@ -144,7 +219,6 @@ impl Visit {
         // use incoming heads and the page-return words, never the map.
         let header = unsafe { self.base.as_ref() };
         let area = unsafe { &mut *header.territory.get() };
-        area.map.reap(&header.pages);
         let mut released = protocol::available(&header.leases, area.slabs);
         while released != 0 {
             let idx = released.trailing_zeros() as usize;
@@ -171,6 +245,7 @@ impl Visit {
             Some(idx) => idx,
             None => {
                 let area = unsafe { &mut *header.territory.get() };
+                area.map.reap(&header.pages);
                 let idx = area.map.take_slice()?;
                 area.slabs |= 1 << idx;
                 // SAFETY: take_slice exclusively reserves a whole empty slice.
@@ -182,26 +257,82 @@ impl Visit {
             }
         };
         protocol::claim(&header.leases, index);
-        Some(Lease {
-            header: self.base,
-            index,
-        })
+        // SAFETY: claimed index in the live inline slot array.
+        let slot = unsafe { &raw mut (*self.base.as_ptr()).slots[index] };
+        NonNull::new(slot).map(Lease)
     }
 
     pub fn pages(&mut self, count: usize, align: usize) -> Option<NonNull<u8>> {
-        self.refresh(None);
-        // SAFETY: only the visitor mutates the map. A successful reservation
-        // pins a disjoint subrange until all its pages are published.
-        unsafe {
-            let area = &mut *self.base.as_ref().territory.get();
-            let first = area.map.take_pages(count, align)?;
-            Some(self.base.cast::<u8>().add(first * PAGE_SIZE))
-        }
+        // Reap page returns first. Only inspect unleased slabs if there
+        // is no adequate page run, keeping a normal page allocation
+        // independent of the number of outstanding small objects.
+        // SAFETY: only this visitor mutates the map. End the mutable
+        // borrow before calling refresh, which may free whole slices.
+        let first = unsafe {
+            let header = self.base.as_ref();
+            let area = &mut *header.territory.get();
+            area.map.reap(&header.pages);
+            area.map.take_pages(count, align)
+        };
+        let first = match first {
+            Some(p) => p,
+            None => {
+                self.refresh(None);
+                unsafe {
+                    (*self.base.as_ref().territory.get())
+                        .map
+                        .take_pages(count, align)?
+                }
+            }
+        };
+        // SAFETY: this reservation pins a disjoint range until returned.
+        Some(unsafe { self.base.cast::<u8>().add(first * PAGE_SIZE) })
     }
 
     pub fn empty(&mut self) -> bool {
         self.refresh(None);
         // SAFETY: only this visitor mutates the occupancy map.
-        unsafe { (*self.base.as_ref().territory.get()).map.empty() }
+        unsafe {
+            let header = self.base.as_ref();
+            let area = &mut *header.territory.get();
+            area.map.reap(&header.pages);
+            area.map.empty()
+        }
+    }
+}
+
+/// A deferred list keeps OS calls outside the shard guard. Each listed
+/// segment remains linked and pinned. Existing leases and remote returns
+/// continue independently while new visitors skip only this territory.
+pub(crate) struct AdviceList(Option<NonNull<Header>>);
+
+impl AdviceList {
+    pub fn new() -> Self {
+        Self(None)
+    }
+
+    pub fn run(mut self, source: &impl SegmentSource, kind: Advice) {
+        while let Some(base) = self.0 {
+            // SAFETY: advising excludes unlinking and transfers exclusive
+            // access to the territory to this list.
+            let header = unsafe { base.as_ref() };
+            let area = unsafe { &*header.territory.get() };
+            self.0 = area.next_advice;
+            let mut mask = area.pending;
+            while mask != 0 {
+                let start = mask.trailing_zeros();
+                let count = (mask >> start).trailing_ones();
+                debug_assert_ne!(start, 0);
+                mask &= !(((1u64 << count) - 1) << start);
+                // SAFETY: this run covers only complete idle slices. Reuse
+                // runs have not yet been handed to the new requester.
+                unsafe {
+                    let ptr = base.cast::<u8>().add(start as usize * SLICE_SIZE);
+                    source.advise(ptr, count as usize * SLICE_SIZE, kind);
+                }
+            }
+            // A waiting visitor may retire the segment immediately.
+            header.advising.store(false, Ordering::Release);
+        }
     }
 }

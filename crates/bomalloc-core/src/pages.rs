@@ -38,6 +38,8 @@ impl Returns {
 pub(crate) struct Map {
     words: [u64; WORDS],
     occupied: u64,
+    touched: u64,
+    discarded: u64,
     cursor: u32,
 }
 
@@ -48,6 +50,8 @@ impl Map {
         Self {
             words,
             occupied: 1,
+            touched: 0,
+            discarded: 0,
             cursor: 1,
         }
     }
@@ -64,6 +68,7 @@ impl Map {
         let idx = (free.rotate_right(self.cursor).trailing_zeros() + self.cursor) & 63;
         self.cursor = (idx + 1) & 63;
         self.occupied |= 1 << idx;
+        self.touched |= 1 << idx;
         self.words[idx as usize / 8] |= 0xff << ((idx % 8) * 8);
         Some(idx as usize)
     }
@@ -113,8 +118,26 @@ impl Map {
         parts(start, count, |word, bits| self.words[word] |= bits);
         let first = start / PER_SLICE;
         let last = (start + count - 1) / PER_SLICE;
-        self.occupied |= (u64::MAX << first) & (u64::MAX >> (63 - last));
+        let mask = (u64::MAX << first) & (u64::MAX >> (63 - last));
+        self.occupied |= mask;
+        self.touched |= mask;
         Some(start)
+    }
+
+    pub fn advice(&mut self, kind: crate::Advice) -> u64 {
+        match kind {
+            crate::Advice::Discard => {
+                let mask = self.touched & !self.occupied;
+                self.discarded |= mask;
+                self.touched &= !mask;
+                mask
+            }
+            crate::Advice::Reuse => {
+                let mask = self.discarded & self.occupied;
+                self.discarded &= !mask;
+                mask
+            }
+        }
     }
 
     pub fn reap(&mut self, returns: &Returns) {

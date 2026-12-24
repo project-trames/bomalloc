@@ -1,4 +1,4 @@
-use bomalloc_core::SegmentSource;
+use bomalloc_core::{Advice, SegmentSource};
 use std::alloc::Layout;
 use std::ptr::NonNull;
 
@@ -9,6 +9,13 @@ pub struct OsSource;
 // SAFETY: each successful request owns a separate writable mapping. These
 // APIs have no thread affinity. No pointer escapes a failed request.
 unsafe impl SegmentSource for OsSource {
+    const ADVISE: bool = true;
+
+    unsafe fn advise(&self, ptr: NonNull<u8>, length: usize, advice: Advice) {
+        // SAFETY: whole exclusive slices, bounded by a single segment.
+        unsafe { platform::advise(ptr, length, advice) };
+    }
+
     fn acquire(&self, layout: Layout) -> Option<NonNull<u8>> {
         if layout.size() == 0 {
             return None;
@@ -71,6 +78,15 @@ mod platform {
             return None;
         }
         NonNull::new(std::ptr::with_exposed_provenance_mut(address))
+    }
+
+    pub(super) unsafe fn advise(ptr: NonNull<u8>, length: usize, advice: Advice) {
+        // Both 4 KiB and 16 KiB Darwin pages divide a 32 KiB slice.
+        let kind = match advice {
+            Advice::Discard => libc::MADV_FREE_REUSABLE,
+            Advice::Reuse => libc::MADV_FREE_REUSE,
+        };
+        unsafe { libc::madvise(ptr.as_ptr().cast(), length, kind) };
     }
 
     pub(super) unsafe fn unmap(ptr: NonNull<u8>, layout: Layout) {
@@ -143,6 +159,13 @@ mod platform {
         }
     }
 
+    pub(super) unsafe fn advise(ptr: NonNull<u8>, length: usize, advice: Advice) {
+        if advice == Advice::Discard && page_size().is_some_and(|p| p <= bomalloc_core::SLICE_SIZE)
+        {
+            unsafe { libc::madvise(ptr.as_ptr().cast(), length, libc::MADV_DONTNEED) };
+        }
+    }
+
     pub(super) unsafe fn unmap(ptr: NonNull<u8>, layout: Layout) {
         // SAFETY: munmap rounds the request back up to the same page count.
         unsafe { libc::munmap(ptr.as_ptr().cast(), layout.size()) };
@@ -188,6 +211,13 @@ mod platform {
             )
         };
         NonNull::new(raw.cast())
+    }
+
+    pub(super) unsafe fn advise(ptr: NonNull<u8>, length: usize, advice: Advice) {
+        if advice == Advice::Discard {
+            // MEM_RESET preserves access without a separate recommit step.
+            unsafe { VirtualAlloc(ptr.as_ptr().cast(), length, MEM_RESET, PAGE_READWRITE) };
+        }
     }
 
     pub(super) unsafe fn unmap(ptr: NonNull<u8>, _: Layout) {
