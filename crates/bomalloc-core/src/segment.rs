@@ -14,6 +14,7 @@ use crate::{PAGE_SIZE, SEGMENT_SIZE, SLICE_SIZE};
 pub(crate) struct Header {
     pub next: AtomicPtr<Header>,
     locality: Option<u32>,
+    shard: usize,
     leases: AtomicU64,
     pages: Returns,
     advising: AtomicBool,
@@ -244,6 +245,12 @@ impl Drop for Bin {
     }
 }
 
+// SAFETY: block is still outstanding in this segment. Its directory
+// shard is immutable for the lifetime of the segment.
+pub(crate) unsafe fn home(block: *mut u8) -> usize {
+    unsafe { (*base_of(block)).shard }
+}
+
 // SAFETY: block and count describe exactly one live page run.
 pub(crate) unsafe fn return_pages(block: *mut u8, count: usize) {
     let page = block.addr() % SEGMENT_SIZE / PAGE_SIZE;
@@ -259,7 +266,7 @@ pub(crate) struct Visit {
 
 impl Visit {
     // SAFETY: raw is a fresh allocation of SEGMENT_LAYOUT.
-    pub unsafe fn init(raw: NonNull<u8>, locality: Option<u32>) -> Self {
+    pub unsafe fn init(raw: NonNull<u8>, locality: Option<u32>, shard: usize) -> Self {
         let base = raw.cast::<Header>();
         // Build the slot array in place to keep kernel stack usage bounded.
         let p = base.as_ptr();
@@ -267,6 +274,7 @@ impl Visit {
         unsafe {
             (&raw mut (*p).next).write(AtomicPtr::new(p));
             (&raw mut (*p).locality).write(locality);
+            (&raw mut (*p).shard).write(shard);
             (&raw mut (*p).leases).write(AtomicU64::new(0));
             (&raw mut (*p).pages).write(Returns::new());
             (&raw mut (*p).advising).write(AtomicBool::new(false));
@@ -373,21 +381,24 @@ impl Visit {
         // independent of the number of outstanding small objects.
         // SAFETY: only this visitor mutates the map. End the mutable
         // borrow before calling refresh, which may free whole slices.
-        let first = unsafe {
+        let (first, slabs) = unsafe {
             let header = self.base.as_ref();
             let area = &mut *header.territory.get();
             area.map.reap(&header.pages);
-            area.map.take_pages(count, align)
+            (area.map.take_pages(count, align), area.slabs)
         };
         let first = match first {
             Some(p) => p,
+            None if slabs == 0 => return None,
             None => {
                 self.refresh(None);
-                unsafe {
-                    (*self.base.as_ref().territory.get())
-                        .map
-                        .take_pages(count, align)?
+                // SAFETY: the visitor still owns the map. A second
+                // search is useful only if a slab actually became free.
+                let area = unsafe { &mut *self.base.as_ref().territory.get() };
+                if area.slabs == slabs {
+                    return None;
                 }
+                area.map.take_pages(count, align)?
             }
         };
         // SAFETY: this reservation pins a disjoint range until returned.

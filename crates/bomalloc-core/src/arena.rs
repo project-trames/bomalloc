@@ -210,10 +210,10 @@ impl<S: SegmentSource> Arena<S> {
             }
             None => return None,
         };
-        // SAFETY: the source supplied an exclusive aligned segment.
-        let mut new = unsafe { Visit::init(raw, tag) };
-        let result = request(&mut new);
         *hint = self.next_shard.fetch_add(1, Ordering::Relaxed) % crate::directory::SHARDS;
+        // SAFETY: the source supplied an exclusive aligned segment.
+        let mut new = unsafe { Visit::init(raw, tag, *hint) };
+        let result = request(&mut new);
         self.directory.push(*hint, new);
         result
     }
@@ -531,10 +531,16 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
 
     #[inline(never)]
     unsafe fn return_non_small(&mut self, ptr: NonNull<u8>, layout: Layout) {
-        // SAFETY: this path receives an entire allocation from the arena.
-        unsafe { self.arena.deallocate(ptr, layout) };
         if let Route::Pages { count, .. } = route(layout) {
+            // Try the shard that just gained space on the next miss.
+            // SAFETY: read its immutable index while our run still
+            // pins the segment. Never retain or follow a stale pointer.
+            self.hint = unsafe { segment::home(ptr.as_ptr()) };
+            unsafe { segment::return_pages(ptr.as_ptr(), count) };
             self.returned(count * crate::PAGE_SIZE);
+        } else {
+            // SAFETY: this is an entire non-pooled allocation.
+            unsafe { self.arena.deallocate(ptr, layout) };
         }
     }
 

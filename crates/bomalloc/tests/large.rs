@@ -55,13 +55,13 @@ fn direct_cache_bounds_reuse_and_concurrent_trim() {
             Heap.dealloc(p, l);
         }
     }
-    assert!(Heap.reserved() < (63 + 17) * MIB);
+    assert!(Heap.reserved() < 63 * MIB / 2 + 17 * MIB);
     unsafe {
         assert_eq!(direct.read(), 8);
         assert_eq!(direct.add(l.size() - 1).read(), !8);
         Heap.dealloc(direct, l);
     }
-    assert!(Heap.reserved() <= 63 * MIB);
+    assert!(Heap.reserved() <= 63 * MIB / 2);
     Heap.collect();
     assert_eq!(Heap.reserved(), 0);
     thread::scope(|scope| {

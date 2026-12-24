@@ -125,7 +125,11 @@ before return.
 A page return sets bits with release RMWs. Each word can be consumed as
 soon as it is published. Unpublished pages still pin the segment. The
 visitor clears acquired returns in the page map and recomputes affected
-slice occupancy. Slab pages never use this return path.
+slice occupancy. Slab pages never use this return path. On an uncached page return,
+the local remembers only the directory shard index. Its next search
+starts where space was just returned. A failed search skips a second
+scan if no slab was reclaimed. The slice summary can also reject
+requests whose necessary intervening whole slices are unavailable.
 
 The segment is empty only when its header is the sole occupied slice.
 An empty leased slice still occupies space. Once detached, a segment
@@ -184,9 +188,9 @@ A region in use by another visitor is skipped. When all regions are
 busy, full or unavailable, the source maps the single request with
 a prefix marking its independent ownership.
 
-The hosted cache can map up to 252 MiB, including live runs. Two regions
-can stay warm after the last large return. Each 16 MiB of active run
-capacity permits one more warm region, up to eight. As the working set
+The hosted cache can map up to 252 MiB, including live runs. One region
+can stay warm after the last large return. Each additional 16 MiB of
+active run capacity, rounded up, permits one more warm region, up to eight. As the working set
 shrinks, the returning context asks newly cold regions to reap their
 returns. A cold region also gets a request on each of its own returns.
 A request takes the visitor role from an idle region or leaves a pending

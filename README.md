@@ -34,8 +34,8 @@ this per thread with `GLOBAL.set_thread_automatic_collection(false)` or
 Explicit arenas enable this behavior with `Local::with_automatic_collection()`.
 
 Hosted large allocations above 1 MiB through 16 MiB with at most 4 KiB
-alignment reuse runs inside up to eight lazy 31.5 MiB regions. Two
-regions (63 MiB) can stay mapped after the last large return. The cap
+alignment reuse runs inside up to eight lazy 31.5 MiB regions. One
+region (31.5 MiB) can stay mapped after the last large return. The cap
 applies only to this cache. When busy or full, independent mappings
 still serve requests. `GLOBAL.reserved()` includes entire regions even
 when partially used.

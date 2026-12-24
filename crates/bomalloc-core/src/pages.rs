@@ -94,6 +94,16 @@ impl Map {
     // This keeps slabs and runs growing toward one another. Slice zero
     // always closes the last free interval.
     fn find_pages(&self, count: usize, align: usize) -> Option<usize> {
+        // A run may use a partial slice at either boundary. Every
+        // intervening slice must be wholly unoccupied. The endpoints
+        // of that consecutive interval have to be free.
+        if count >= 2 * PER_SLICE - 1 {
+            let need = (count + 1) / PER_SLICE - 1;
+            let free = !self.occupied;
+            if free & (free >> (need - 1)) == 0 {
+                return None;
+            }
+        }
         let mut end = PAGES;
         for (i, &word) in self.words.iter().enumerate().rev() {
             let base = i * 64;
@@ -201,6 +211,28 @@ mod tests {
                         "word={word:x} count={count} align={align}"
                     );
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn summary_filter_keeps_every_partial_slice_boundary() {
+        // The two ends may each contribute up to seven unoccupied
+        // pages. Construct runs crossing every possible slice count.
+        for start in PER_SLICE..2 * PER_SLICE {
+            for count in 1..=PAGES - start {
+                let mut map = Map::new();
+                map.words.fill(u64::MAX);
+                map.occupied = u64::MAX;
+                let returns = Returns::new();
+                returns.publish(start, count);
+                map.reap(&returns);
+                assert_eq!(map.find_pages(count, 1), Some(start));
+                if count < PAGES - PER_SLICE {
+                    assert_eq!(map.find_pages(count + 1, 1), None);
+                }
+                assert_eq!(map.take_pages(count, 1), Some(start));
+                assert_eq!(map.occupied, u64::MAX);
             }
         }
     }

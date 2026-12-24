@@ -111,8 +111,8 @@ impl<S: SegmentSource, const N: usize> CachedSource<S, N> {
     }
 
     /// Construct a cache with a limit on warm regions when all runs
-    /// are idle. Allow one more warm region per 16 MiB of active run
-    /// capacity, up to a total maximum of N. Only empty regions can
+    /// are idle. Allow one more warm region per started 16 MiB of
+    /// active run capacity, up to a total maximum of N. Only empty regions can
     /// retire. A live object always pins its own region.
     pub const fn with_idle_limit(source: S, warm: usize) -> Self {
         Self {
@@ -192,7 +192,7 @@ impl<S: SegmentSource, const N: usize> CachedSource<S, N> {
     }
 
     fn keep(&self, live: usize) -> usize {
-        (self.warm + live / (16 * 1024 * 1024)).min(N)
+        (self.warm + live.div_ceil(16 * 1024 * 1024)).min(N)
     }
 
     fn reclaim(&self, index: usize) {
