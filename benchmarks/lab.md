@@ -197,3 +197,71 @@ Its combined time includes reissue and first touches. The control
 workloads come from the main comparison suite. Only its latency case
 reports per-operation P99. For all groups `faster_rounds` counts rounds
 with lower elapsed time than that round's unhinted control.
+
+## Wide allocations and sparse address spaces
+
+```sh
+python3 -B benchmarks/experiments/span.py target/span --rounds 12 --verify-source
+python3 -B benchmarks/experiments/span.py target/span --report-only
+```
+
+Requires a 64-bit process. Each configuration runs in a new process
+with a balanced order across rounds. The harness uses the system heap
+for its own vectors. Failed allocations and unavailable reservations
+are counted separately and never included as timings. A process crash,
+inconsistent marker or incorrect address set fails the run.
+
+### Contiguous allocation
+
+The four allocators each receive one 16-byte-aligned request. On Unix
+the sizes are 64, 256, 1024, 4097, 16384 and 65536 MiB. Windows uses 64
+and 256 MiB because [committing virtual memory](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-virtualalloc)
+can charge the full allocation against the system commit limit.
+
+Every successful trial writes 128 distinct one-byte markers equally
+spaced across the request including the first and last byte. This covers
+offsets beyond 32 bits. The warm read loop visits the 128 addresses in
+a fixed permutation 1024 times. Verification checks the checksum and
+each marker separately. The reported cycle sums allocation, first
+writes and free, excluding snapshots, warm reads and validation.
+It does not measure the cost of initializing the entire buffer.
+RSS deltas include allocator metadata. Darwin physical footprint can
+include page tables. Sparse access can still cause large physical
+allocations when the kernel backs a mapping with huge pages.
+
+The separate Linux policy experiment uses identical `Arena` APIs and
+the same byte limit, with either `OsSource` or a test-only anonymous
+source using [MAP_NORESERVE](https://man7.org/linux/man-pages/man2/mmap.2.html).
+The latter accepts only these direct layouts. A successful reservation
+cannot guarantee that future writes will have backing. Linux ignores
+that flag under [strict overcommit accounting](https://docs.kernel.org/mm/overcommit-accounting.html).
+No sysctl is changed. The default allocator never selects this source.
+
+### Address span at fixed occupancy
+
+The controlled experiment tests only bomalloc-core. It reserves a
+single inaccessible range with alignment padding. Exactly 64 distinct
+2 MiB segments become writable. The first and last are at the two ends
+of the chosen span. Interior positions are evenly spaced, rounded down
+to segment boundaries. Spans are 128 MiB, 4 GiB, 64 GiB and 1 TiB.
+The range uses `mmap` and `mprotect` on Unix and separate reservation
+and commit calls on Windows. Pre-touch activates 128 MiB of backing.
+The gaps stay inaccessible. The test source only lends out each
+segment once. Mapping setup and teardown are timed separately.
+
+For 64 B, 4 KiB, 128 KiB and 1 MiB layouts, fill every segment to
+capacity. Read one marked byte per object, cycling through the 64
+segments at each offset. Four synchronized workers then each return a
+contiguous partition through a batched local. The original context
+reissues all objects and writes a marker. The cycle is the wall time of
+the release phase plus reissue with writes, divided by total objects.
+Workers start outside that interval. Two barrier crossings and the final
+mask flush are included. With 1 MiB objects there are just 64 returns,
+so synchronization can dominate.
+
+A second transfer measures reissue without payload access and writes
+the markers in a separate pass. Neither pass is subtracted from the
+first. Sorting the numeric addresses after every fill verifies the
+span, object count in each segment, disjointness and equality of all
+three address sets. Finally, collection must return each segment
+exactly once before releasing the reservation.

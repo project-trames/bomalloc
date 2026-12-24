@@ -31,6 +31,9 @@ jobs:
       - name: Compare sparse and dense Linux mappings on the same runner
         run: |
           python3 -B benchmarks/experiments/mapping.py target/mapping-x86_64 --rounds ${{ inputs.smoke && 2 || 12 }} --verify-source
+      - name: Exercise large allocations and address spans through 1 TiB
+        run: |
+          python3 -B benchmarks/experiments/span.py target/span-linux-x86_64 --rounds ${{ inputs.smoke && 4 || 12 }} --verify-source
       - uses: actions/upload-artifact@v4
         with:
           name: linux-x86_64
@@ -41,6 +44,12 @@ jobs:
         with:
           name: mapping-x86_64
           path: target/mapping-x86_64/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: span-linux-x86_64
+          path: target/span-linux-x86_64/
           if-no-files-found: error
           retention-days: 7
   windows-x86:
@@ -73,10 +82,18 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if ("${{ inputs.smoke }}" -eq "true") {
             python -B benchmarks/lab.py target/lab-smoke --groups layout remote packets roles --scale 1 --rounds 1 --verify-source
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
+          python -B benchmarks/experiments/span.py target/span-windows-x86_64 --rounds ${{ inputs.smoke && 4 || 12 }} --cpu "$cpu" --verify-source
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x86_64
           path: target/windows-x86_64/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: span-windows-x86_64
+          path: target/span-windows-x86_64/
           if-no-files-found: error
           retention-days: 7

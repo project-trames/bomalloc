@@ -6,7 +6,7 @@ import unittest
 
 import lab
 import run
-from experiments import mapping
+from experiments import mapping, span
 
 
 class RunnerTests(unittest.TestCase):
@@ -83,6 +83,25 @@ class RunnerTests(unittest.TestCase):
 
 
 class LabTests(unittest.TestCase):
+    def test_wide_decline_is_not_a_timing(self):
+        row = dict(group="wide", case="16384", bytes=16 << 30, alloc_ns=400, status="declined")
+        span.validate(row, "Linux")
+        with self.assertRaises(ValueError):
+            span.validate(dict(row, cycle_ns=400), "Linux")
+
+    def test_spread_requires_high_bits_and_exact_capacity(self):
+        point = dict(rss=65536, footprint=0)
+        row = dict(group="spread", case="1048576", mode="1048576", status="ok", span=1 << 40,
+                   object_span=(1 << 40) - (1 << 20), bytes=1 << 20, segments=64, workers=4,
+                   active_bytes=128 << 20, objects=64, reads=262144, checksum=4456448,
+                   cycle_ns=16, map_ns=30, fill_ns=10, read_ns=65, free_ns=4, refill_ns=12,
+                   collect_ns=5, unmap_ns=24,
+                   split_free_ns=3, alloc_only_ns=8, write_only_ns=6,
+                   points={k: point for k in ("before", "prepared", "full", "released")})
+        span.validate(row, "Linux")
+        for field in ("span", "object_span", "active_bytes", "checksum", "cycle_ns"):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                span.validate(dict(row, **{field: 1 << 31}), "Linux")
     def test_density_does_not_count_every_page_as_a_write(self):
         n = 32 * 63 * 512
         touched = 5 * 63 * 512 + 27 * 63

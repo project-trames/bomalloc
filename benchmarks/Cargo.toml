@@ -40,3 +40,8 @@ counts = ["lab", "bomalloc-core/bench-counters"]
 name = "allocator-lab"
 path = "src/bin/allocator-lab.rs"
 required-features = ["lab"]
+
+[[bin]]
+name = "address-span"
+path = "src/bin/address-span.rs"
+required-features = ["lab"]

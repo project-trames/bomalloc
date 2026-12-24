@@ -42,6 +42,7 @@ jobs:
           cargo clippy --manifest-path benchmarks/Cargo.toml --release --locked --all-targets -- -D warnings
           cargo clippy --manifest-path benchmarks/Cargo.toml --release --locked --features counts --bin allocator-lab -- -D warnings
           cargo clippy --manifest-path benchmarks/Cargo.toml --release --locked --features lab --bin allocator-lab -- -D warnings
+          cargo clippy --manifest-path benchmarks/Cargo.toml --release --locked --features lab --bin address-span -- -D warnings
           python3 -B benchmarks/test_runner.py
           python3 -B benchmarks/experiments/check.py
           python3 -B benchmarks/summary.py --check
