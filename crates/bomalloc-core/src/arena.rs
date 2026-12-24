@@ -608,7 +608,17 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
             }
             return;
         }
-        unsafe { self.return_unbuffered(ptr, layout) };
+        // Pure consumers often arrive here with a closed bin. Its index
+        // already determines the small class, even for a foreign block.
+        if index < CLASSES {
+            let class = Class {
+                index,
+                stride: STRIDES[index] as usize,
+            };
+            unsafe { self.return_small(ptr, class) };
+        } else {
+            unsafe { self.return_non_small(ptr, layout) };
+        }
     }
 
     #[inline(always)]
