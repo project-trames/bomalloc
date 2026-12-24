@@ -1,6 +1,33 @@
 //! Atomic transitions shared verbatim with tests/loom.rs. All non-atomic
 //! storage remains with the caller, including private return masks.
-use super::atomics::{AtomicPtr, AtomicU8, AtomicU64, Ordering::*};
+use super::atomics::{AtomicPtr, AtomicU8, AtomicU64, AtomicUsize, Ordering::*};
+
+#[inline]
+pub(crate) fn invalidate_pages(miss: &AtomicUsize) {
+    // Use an RMW even if another producer has already invalidated the
+    // hint. The next arm must observe *all* preceding page returns.
+    miss.swap(0, Release);
+}
+
+/// Zero is dirty. Only the sole visitor can change a dirty word to one
+/// (clean, no bound yet) or replace a clean word with a search result.
+#[inline]
+pub(crate) fn arm_pages(miss: &AtomicUsize) -> usize {
+    let old = miss.load(Acquire);
+    if old != 0 {
+        return old;
+    }
+    miss.swap(1, Acquire);
+    1
+}
+
+#[inline]
+pub(crate) fn record_miss(miss: &AtomicUsize, old: usize, bound: usize) {
+    // A return after arming cancels the result. A successful search or
+    // incomplete walk can keep the old bound on an unchanged suffix.
+    debug_assert!(old != 0 && bound > 1);
+    let _ = miss.compare_exchange(old, bound, Relaxed, Relaxed);
+}
 
 /// Only an exclusive consumer can remove bits or reissue blocks. During
 /// this scan each word can only gain distinct returns. A partial snapshot

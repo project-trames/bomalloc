@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pending
 import lab
+import scaling
 
 ROOT = Path(__file__).resolve().parent
 HOSTS = {"darwin-arm64": ("Darwin", "arm64"), "linux-arm64": ("Linux", "aarch64")}
@@ -41,3 +42,6 @@ def check(directory, *, variants=False, current=False):
 if __name__ == "__main__":
     check("a03f834")
     check("pending", variants=True)
+    for host in HOSTS:
+        pairs = scaling.read(ROOT / "scaling" / f"{host}.csv")
+        print("scaling", host, len(pairs), "cases", scaling.ROUNDS, "paired rounds")

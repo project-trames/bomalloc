@@ -1,19 +1,36 @@
 //! Intrusive chains with one opportunistic visitor per shard. A paused
 //! visitor does not prevent pushing a new segment or returning an object.
 use core::ptr::{NonNull, null_mut};
-use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
 
 use crate::protocol;
 use crate::segment::{AdviceList, Header, Visit};
-use crate::{Advice, SegmentSource};
+use crate::{Advice, PAGE_SIZE, SEGMENT_SIZE, SegmentSource};
 
 pub(crate) const SHARDS: usize = 16;
+
+// A failed search covers a suffix of the chain. The segment number is
+// an equality key only, never converted back to a pointer. Prepending
+// preserves the suffix. Unlinking first erases the key under the guard.
+const PAGES: usize = SEGMENT_SIZE / PAGE_SIZE;
+
+#[inline]
+fn key(header: *mut Header) -> usize {
+    header.addr() / SEGMENT_SIZE * PAGES
+}
+
+#[inline]
+fn excludes(bound: usize, current: *mut Header, pages: usize) -> bool {
+    // Valid keys are >= PAGES. Values 0 and 1 never match a live head.
+    bound.wrapping_sub(key(current)) <= pages
+}
 
 // Visitors to unrelated chains should not invalidate one another.
 #[repr(align(128))]
 struct Shard {
     head: AtomicPtr<Header>,
     visiting: AtomicBool,
+    miss: AtomicUsize,
 }
 
 struct Guard<'a>(&'a Shard);
@@ -23,6 +40,7 @@ impl Shard {
         Self {
             head: AtomicPtr::new(null_mut()),
             visiting: AtomicBool::new(false),
+            miss: AtomicUsize::new(0),
         }
     }
 
@@ -50,15 +68,30 @@ impl Drop for Guard<'_> {
 }
 
 impl Guard<'_> {
-    fn find<T>(&mut self, f: &mut impl FnMut(&mut Visit) -> Option<T>) -> Option<T> {
-        let mut current = self.0.head.load(Ordering::Acquire);
+    #[inline(always)]
+    fn find<const TRACK: bool, T>(
+        &mut self,
+        pages: usize,
+        f: &mut impl FnMut(&mut Visit) -> Option<T>,
+    ) -> Option<T> {
+        let old = if TRACK {
+            protocol::arm_pages(&self.0.miss)
+        } else {
+            0
+        };
+        let mut complete = TRACK;
+        let head = self.0.head.load(Ordering::Acquire);
+        let mut current = head;
         while let Some(base) = NonNull::new(current) {
+            if TRACK && excludes(old, current, pages) {
+                break;
+            }
             #[cfg(feature = "bench-counters")]
             crate::inspect::SCANNED.fetch_add(1, Ordering::Relaxed);
             // SAFETY: we are the sole visitor, hence nobody can unlink.
             let next = unsafe { base.as_ref() }.next.load(Ordering::Acquire);
             if next == current {
-                break;
+                return None;
             }
             if let Some(mut visit) = unsafe { Visit::existing(base) } {
                 #[cfg(feature = "bench-counters")]
@@ -66,13 +99,24 @@ impl Guard<'_> {
                 if let Some(value) = f(&mut visit) {
                     return Some(value);
                 }
+                // A slab can later yield its pages after a small-object
+                // return or lease drop, neither of which touches the hint.
+                if complete && visit.has_slabs() {
+                    complete = false;
+                }
+            } else {
+                complete = false;
             }
             current = next;
+        }
+        if complete && !head.is_null() {
+            protocol::record_miss(&self.0.miss, old, key(head) + pages);
         }
         None
     }
 
     fn detach_empty<S: SegmentSource>(&mut self, pending: &mut AdviceList) -> *mut Header {
+        protocol::invalidate_pages(&self.0.miss);
         let mut retired = null_mut();
         let mut link = &self.0.head;
         let mut current = link.load(Ordering::Acquire);
@@ -111,9 +155,27 @@ impl Directory {
         Self([const { Shard::new() }; SHARDS])
     }
 
+    // Specialize the walk so small-object leases and short runs neither
+    // load a hint nor test the segment number in the loop.
+    #[inline(always)]
     pub fn find<T>(
         &self,
         hint: &mut usize,
+        pages: usize,
+        f: impl FnMut(&mut Visit) -> Option<T>,
+    ) -> Option<T> {
+        if pages == 0 {
+            self.search::<false, _>(hint, 0, f)
+        } else {
+            self.search::<true, _>(hint, pages, f)
+        }
+    }
+
+    #[inline(always)]
+    fn search<const TRACK: bool, T>(
+        &self,
+        hint: &mut usize,
+        pages: usize,
         mut f: impl FnMut(&mut Visit) -> Option<T>,
     ) -> Option<T> {
         #[cfg(feature = "bench-counters")]
@@ -121,11 +183,14 @@ impl Directory {
         for offset in 0..SHARDS {
             let idx = (*hint + offset) % SHARDS;
             let shard = &self.0[idx];
-            if shard.head.load(Ordering::Relaxed).is_null() {
+            let head = shard.head.load(Ordering::Relaxed);
+            if head.is_null()
+                || (TRACK && excludes(shard.miss.load(Ordering::Relaxed), head, pages))
+            {
                 continue;
             }
             if let Some(mut guard) = shard.enter() {
-                if let Some(result) = guard.find(&mut f) {
+                if let Some(result) = guard.find::<TRACK, _>(pages, &mut f) {
                     *hint = idx;
                     return Some(result);
                 }
@@ -136,6 +201,10 @@ impl Directory {
 
     pub fn push(&self, index: usize, new: Visit) {
         self.0[index % SHARDS].push(new);
+    }
+
+    pub fn returned(&self, index: usize) {
+        protocol::invalidate_pages(&self.0[index].miss);
     }
 
     pub fn collect<S: SegmentSource>(&self, source: &S, mut release: impl FnMut(NonNull<u8>)) {

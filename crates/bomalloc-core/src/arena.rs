@@ -103,7 +103,7 @@ pub struct Arena<S: SegmentSource> {
     limit: usize,
     reserved: AtomicUsize,
     next_shard: AtomicUsize,
-    directory: Directory,
+    pub(crate) directory: Directory,
 }
 
 impl<S: SegmentSource> Arena<S> {
@@ -198,11 +198,14 @@ impl<S: SegmentSource> Arena<S> {
         hint: &mut usize,
         locality: Option<u32>,
         previous: Option<&Lease>,
+        pages: usize,
         mut request: impl FnMut(&mut Visit) -> Option<T>,
     ) -> Option<T> {
         let mut find = |preferred: Option<u32>| {
             let mut pending = AdviceList::new();
-            let value = self.directory.find(hint, |visit| {
+            // A miss in one preferred domain says nothing about the rest.
+            let bound = if preferred.is_none() { pages } else { 0 };
+            let value = self.directory.find(hint, bound, |visit| {
                 if preferred.is_some() && visit.locality() != preferred {
                     return None;
                 }
@@ -275,7 +278,11 @@ impl<S: SegmentSource> Arena<S> {
             return None;
         }
         let mut hint = 0;
-        let mut attempt = || self.pooled(&mut hint, locality, None, |v| v.pages(count, align));
+        let mut attempt = || {
+            self.pooled(&mut hint, locality, None, page_bound(count, align), |v| {
+                v.pages(count, align)
+            })
+        };
         let base = attempt().or_else(|| {
             self.collect();
             attempt()
@@ -305,7 +312,9 @@ impl<S: SegmentSource> Arena<S> {
         unsafe {
             match route(layout) {
                 Route::Small(class) => segment::return_small(ptr.as_ptr(), class.stride),
-                Route::Pages { count, .. } => segment::return_pages(ptr.as_ptr(), count),
+                Route::Pages { count, .. } => {
+                    segment::return_pages(&self.directory, ptr.as_ptr(), count);
+                }
                 Route::Direct => self.release(ptr, layout),
             }
         }
@@ -362,6 +371,20 @@ pub struct Local<'a, S: SegmentSource, const N: usize = 0> {
     budget: usize,
 }
 
+// Only a failed unit-alignment search rules out every run of at least
+// this length. Keep short page requests off the hint maintenance path.
+fn page_bound(count: usize, align: usize) -> usize {
+    if align == 1 && count >= 16 { count } else { 0 }
+}
+
+impl<S: SegmentSource, const N: usize> Drop for Local<'_, S, N> {
+    fn drop(&mut self) {
+        for bin in &mut self.bins {
+            bin.flush(&self.arena.directory);
+        }
+    }
+}
+
 impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
     /// Record the segment address of each privately cached block. Returns
     /// capacity and occupied bytes. Excludes leases and pending masks.
@@ -407,7 +430,7 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
     fn publish_returns(&mut self) {
         self.budget = EXTRA;
         for bin in &mut self.bins {
-            bin.flush();
+            bin.flush(&self.arena.directory);
         }
         self.pending.flush();
     }
@@ -505,11 +528,13 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
     fn slow(&mut self, route: Route, layout: Layout) -> Option<NonNull<u8>> {
         match route {
             Route::Small(class) => self.refill(class),
-            Route::Pages { count, align } => {
-                self.arena.pooled(&mut self.hint, self.locality, None, |v| {
-                    v.pages(count, align)
-                })
-            }
+            Route::Pages { count, align } => self.arena.pooled(
+                &mut self.hint,
+                self.locality,
+                None,
+                page_bound(count, align),
+                |v| v.pages(count, align),
+            ),
             Route::Direct => self.arena.acquire(layout, None),
         }
     }
@@ -519,7 +544,7 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
         let previous = self.hot[class.index].take();
         let mut lease =
             self.arena
-                .pooled(&mut self.hint, self.locality, previous.as_ref(), |v| {
+                .pooled(&mut self.hint, self.locality, previous.as_ref(), 0, |v| {
                     v.lease(class)
                 })?;
         let ptr = lease.take(class);
@@ -562,7 +587,13 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
                 if b < a {
                     // SAFETY: release only the exclusive tail. The prefix
                     // remains live and pins the same segment.
-                    unsafe { segment::return_pages(ptr.as_ptr().add(b * crate::PAGE_SIZE), a - b) };
+                    unsafe {
+                        segment::return_pages(
+                            &self.arena.directory,
+                            ptr.as_ptr().add(b * crate::PAGE_SIZE),
+                            a - b,
+                        )
+                    };
                 }
                 return Some(ptr);
             }
@@ -584,8 +615,8 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
             // Try the shard that just gained space on the next miss.
             // SAFETY: read its immutable index while our run still
             // pins the segment. Never retain or follow a stale pointer.
-            self.hint = unsafe { segment::home(ptr.as_ptr()) };
-            unsafe { segment::return_pages(ptr.as_ptr(), count) };
+            self.hint =
+                unsafe { segment::return_pages(&self.arena.directory, ptr.as_ptr(), count) };
             self.returned(count * crate::PAGE_SIZE);
         } else {
             // SAFETY: this is an entire non-pooled allocation.

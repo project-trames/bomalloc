@@ -64,6 +64,11 @@ fn main() {
                 let [lookups, headers, visits] = fill(size, per_segment, segments);
                 let allocations = per_segment * segments;
                 assert!(lookups > 0 && visits <= headers);
+                if size >= 131072 {
+                    // Each subsequent allocation examines only the latest
+                    // segment, including when a shard gains a new head.
+                    assert_eq!(headers, allocations - 1);
+                }
                 println!("{size},{segments},{allocations},{lookups},{headers},{visits}");
             }
             #[cfg(not(feature = "bench-counters"))]

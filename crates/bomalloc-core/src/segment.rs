@@ -320,7 +320,7 @@ impl Bin {
         true
     }
 
-    pub fn flush(&mut self) {
+    pub fn flush(&mut self, directory: &crate::directory::Directory) {
         while let Some(ptr) = NonNull::new(self.first) {
             // SAFETY: read the private link before publication. Only the
             // matching small class or page length can have entered here.
@@ -329,7 +329,7 @@ impl Bin {
             if size <= crate::class::MAX_SMALL {
                 unsafe { return_small(ptr.as_ptr(), size) };
             } else {
-                unsafe { return_pages(ptr.as_ptr(), size / PAGE_SIZE) };
+                unsafe { return_pages(directory, ptr.as_ptr(), size / PAGE_SIZE) };
             }
         }
         self.room = 0;
@@ -337,23 +337,21 @@ impl Bin {
     }
 }
 
-impl Drop for Bin {
-    fn drop(&mut self) {
-        self.flush();
-    }
-}
-
-// SAFETY: block is still outstanding in this segment. Its directory
-// shard is immutable for the lifetime of the segment.
-pub(crate) unsafe fn home(block: *mut u8) -> usize {
-    unsafe { (*base_of(block)).shard }
-}
-
-// SAFETY: block and count describe exactly one live page run.
-pub(crate) unsafe fn return_pages(block: *mut u8, count: usize) {
+// SAFETY: block and count describe exactly one live page run owned by
+// this directory. Only the directory can be accessed after publication.
+pub(crate) unsafe fn return_pages(
+    directory: &crate::directory::Directory,
+    block: *mut u8,
+    count: usize,
+) -> usize {
     let page = block.addr() % SEGMENT_SIZE / PAGE_SIZE;
+    let header = base_of(block);
+    // SAFETY: read the immutable index while the run pins the segment.
+    let home = unsafe { (*header).shard };
     // SAFETY: all unpublished pages still pin the segment.
-    unsafe { &(*base_of(block)).pages }.publish(page, count);
+    unsafe { &(*header).pages }.publish(page, count);
+    directory.returned(home);
+    home
 }
 
 /// A unique visitor to the territory, created before publication or under
@@ -424,6 +422,11 @@ impl Visit {
     pub fn locality(&self) -> Option<u32> {
         // SAFETY: a live visitor pins this immutable publication tag.
         unsafe { self.base.as_ref().locality }
+    }
+
+    pub fn has_slabs(&self) -> bool {
+        // SAFETY: only this visitor can mutate the territory.
+        unsafe { (*self.base.as_ref().territory.get()).slabs != 0 }
     }
 
     pub fn into_base(self) -> NonNull<Header> {

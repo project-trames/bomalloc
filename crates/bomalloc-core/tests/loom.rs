@@ -12,6 +12,33 @@ use std::ptr::{null_mut, without_provenance_mut as id};
 #[path = "../src/protocol.rs"]
 mod protocol;
 
+#[test]
+fn a_shard_miss_cannot_hide_concurrent_page_returns() {
+    use atomics::{AtomicUsize, Ordering::Relaxed};
+
+    loom::model(|| {
+        let hint = Arc::new(AtomicUsize::new(0));
+        let words = Arc::new([AtomicU64::new(0), AtomicU64::new(0)]);
+        let producers = [0, 1].map(|i| {
+            let words = words.clone();
+            let hint = hint.clone();
+            thread::spawn(move || {
+                protocol::publish_returns(&words[i], 1);
+                protocol::invalidate_pages(&hint);
+            })
+        });
+        let old = protocol::arm_pages(&hint);
+        // In this model both bits are required for the requested run.
+        if words[0].load(Relaxed) == 0 || words[1].load(Relaxed) == 0 {
+            protocol::record_miss(&hint, old, 512 + 16);
+        }
+        for t in producers {
+            t.join().unwrap();
+        }
+        assert!(hint.load(Relaxed) <= 1);
+    });
+}
+
 struct Inbox {
     returns: AtomicU64,
     payload: [UnsafeCell<usize>; 4],

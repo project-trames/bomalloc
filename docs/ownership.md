@@ -39,6 +39,35 @@ Directory traversal is linear in the segments visited. Lookup of a pooled
 object's segment uses a mask preserving pointer provenance. The two
 operations have different costs.
 
+### Skipping full chains
+
+For runs of at least 16 pages with unit page alignment and no domain
+filter, a shard remembers one unsuccessful search. A machine word in
+the shard's existing padding stores the first segment number covered and
+the attempted length. The number is only compared with addresses obtained
+from the chain. It is never converted into a pointer. A prepend leaves
+the covered suffix intact, so the visitor only has to check the new prefix
+for the same or a larger request. Collection clears the word before any
+unlink or possible reuse of a segment number. A pressure retry therefore
+searches again after collection.
+
+An unfinished link, outstanding advice or a remaining small-object slab
+prevents recording a new bound. A slab already present could later free
+its pages without a page-return notification. Slabs created after the
+search can only occupy space already considered free. Returning that space
+cannot improve on the recorded bound without an intervening page return.
+Short runs, stricter alignments and domain filters use the ordinary walk.
+
+Every return of pages captures the home shard while the run is pinned,
+publishes the bits, then invalidates the hint through the stable directory.
+This includes a resize tail, a split owner and a buffered return on flush
+or drop. A release exchange to zero joins the release sequences of other
+producers. The sole visitor arms a dirty word by exchanging it for one
+with acquire ordering before reading the page maps. Only that visitor
+can leave the dirty state. A return during the walk therefore either
+cancels the compare-and-exchange recording a miss or clears the newly
+recorded bound. The hint conveys no rights over payloads or links.
+
 ## Placement
 
 The caller can associate a context with a logical domain, such as a NUMA

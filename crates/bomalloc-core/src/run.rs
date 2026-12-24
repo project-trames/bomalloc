@@ -77,6 +77,6 @@ impl<S: SegmentSource> Drop for PageRun<'_, S> {
     fn drop(&mut self) {
         // SAFETY: split_off transfers the tail out of this count. No
         // borrowing views outlive this owner. Never touch the payload.
-        unsafe { segment::return_pages(self.base.as_ptr(), self.pages) }
+        unsafe { segment::return_pages(&self.arena.directory, self.base.as_ptr(), self.pages) };
     }
 }
