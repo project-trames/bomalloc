@@ -12,6 +12,17 @@
 //! All instances use the same arena. For explicit limits create an
 //! [`Arena`] with [`OsSource`] and keep a [`Local`] per worker instead.
 
+#[cfg_attr(
+    all(
+        windows,
+        target_arch = "x86_64",
+        target_env = "gnu",
+        target_abi = "",
+        not(miri)
+    ),
+    path = "mingw.rs"
+)]
+mod cache;
 mod host;
 mod os;
 pub use bomalloc_core::{
@@ -27,8 +38,10 @@ type SharedSource = &'static host::Host;
 static SOURCE: host::Host = host::Host::new();
 static HEAP: Arena<SharedSource> = Arena::new(&SOURCE, usize::MAX);
 
-thread_local! {
-    static CACHE: RefCell<BufferedLocal<'static, SharedSource>> = const { RefCell::new(HEAP.local_buffered().with_automatic_collection()) };
+type ThreadCache = RefCell<BufferedLocal<'static, SharedSource>>;
+
+const fn new_cache() -> ThreadCache {
+    RefCell::new(HEAP.local_buffered().with_automatic_collection())
 }
 
 /// A handle to the shared hosted allocator. Suitable for `#[global_allocator]`.
@@ -45,9 +58,7 @@ fn temporary<R>(f: impl Fn(&mut BufferedLocal<'_, SharedSource>) -> R) -> R {
 fn with_local<R>(f: impl Fn(&mut BufferedLocal<'_, SharedSource>) -> R) -> R {
     // During TLS destruction and reentrancy, use a temporary lease on the
     // same arena. No recursion guard needs a different pointer domain.
-    CACHE
-        .try_with(|cell| cell.try_borrow_mut().ok().map(|mut local| f(&mut local)))
-        .ok()
+    cache::with(|cell| cell.try_borrow_mut().ok().map(|mut local| f(&mut local)))
         .flatten()
         .unwrap_or_else(|| temporary(f))
 }
@@ -132,5 +143,54 @@ unsafe impl GlobalAlloc for BoGlobalAllocator {
         raw(with_local(|l| unsafe {
             l.try_realloc(recover(ptr), layout, size)
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Barrier;
+
+    #[test]
+    #[cfg_attr(miri, ignore = "concurrent stress test")]
+    fn distinct_thread_caches_and_reentrant_allocations() {
+        const WORKERS: usize = 8;
+        let both = Barrier::new(WORKERS);
+        let addresses = std::thread::scope(|scope| {
+            let threads: Vec<_> = (0..WORKERS)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let address = cache::with(|cell| {
+                            let _guard = cell.borrow_mut();
+                            let layout = Layout::new::<[u8; 128]>();
+                            // SAFETY: the nested calls must see a busy cache and
+                            // use temporary leases on the same hosted arena.
+                            unsafe {
+                                let p = BoGlobalAllocator.alloc(layout);
+                                assert!(!p.is_null());
+                                p.write(0x55);
+                                BoGlobalAllocator.dealloc(p, layout);
+                            }
+                            std::ptr::from_ref(cell).addr()
+                        })
+                        .unwrap();
+                        both.wait();
+                        let next = cache::with(|cell| std::ptr::from_ref(cell).addr());
+                        assert_eq!(next, Some(address));
+                        address
+                    })
+                })
+                .collect();
+            threads
+                .into_iter()
+                .map(|t| t.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        let mut unique = addresses;
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), WORKERS);
+        BoGlobalAllocator.collect();
+        assert_eq!(BoGlobalAllocator.reserved(), 0);
     }
 }

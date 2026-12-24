@@ -338,6 +338,33 @@ permission, and to the containing allocation for padding, links and
 metadata. The adapter still requires exclusive ownership of the returned
 allocation and the correct layout. It never probes an arbitrary address.
 
+## Hosted thread cache
+
+Rust thread-local storage owns each hosted lease. A failed mutable borrow
+or a request while that cache is being destroyed uses a temporary lease
+on the same arena. The pointer and return domain stay the same.
+
+The x86-64 Windows GNU backend also caches a pointer to the current
+thread's cell. On the tested GNU toolchain a normal Rust TLS lookup
+calls `TlsGetValue` at each allocation and return. [The PE loader](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#the-tls-section)
+provides a private copy of an eight-byte zero-initialized slot per thread
+and module. The small assembly block in [mingw.rs](../crates/bomalloc/src/mingw.rs)
+uses the Windows x64 static TLS sequence with the CRT's `_tls_index` and
+a section-relative COFF relocation. It depends on the x64 PE TLS ABI,
+including the TLS vector at GS offset 0x58. MSVC, GNU LLVM, other
+architectures and Miri use the ordinary Rust path.
+
+Only the owning thread touches the slot. First access borrows the stable
+address of the Rust TLS value. The owner's destructor clears the slot
+before dropping the lease. Callbacks still go through the cell's borrow
+check. The slot does not own a second lease or store an address from
+another thread. Like a native TLS implementation, this requires a
+loader that initializes the module's static TLS for each thread.
+The Windows job runs Rust tests and loads the C DLL from a process with
+existing workers, then repeats the handoff on newly created workers.
+The tests require collection to leave no outstanding mappings after
+joining all workers.
+
 ## Verification boundaries
 
 `tests/loom.rs` compiles the same `src/protocol.rs` as the allocator with

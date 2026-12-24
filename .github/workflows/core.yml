@@ -25,6 +25,7 @@ jobs:
           cargo test --workspace --locked --release
           cargo test -p bomalloc --tests --locked --release --no-default-features
           checks/abi.sh
+          python3 -B checks/dynamic.py target/release/libbomalloc_ffi.so
           cargo run --locked --release --example handoff
           cargo bench --locked -p bomalloc-core --features bench-counters --bench scaling
       - name: Check minimum Rust and freestanding builds
@@ -66,12 +67,20 @@ jobs:
           cargo test --locked --release -p bomalloc --tests
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo build --locked --release -p bomalloc-ffi
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B checks/dynamic.py target/release/bomalloc_ffi.dll
       - name: Compare explicit and thread-local cache access with MSVC and MinGW
         shell: pwsh
         run: |
           rustup target add x86_64-pc-windows-gnu
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:PATH = "C:\msys64\mingw64\bin;$env:PATH"
+          cargo test --locked --release --target x86_64-pc-windows-gnu -p bomalloc --lib --tests
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --locked --release --target x86_64-pc-windows-gnu -p bomalloc-ffi
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B checks/dynamic.py target/x86_64-pc-windows-gnu/release/bomalloc_ffi.dll
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           foreach ($target in "x86_64-pc-windows-msvc", "x86_64-pc-windows-gnu") {
             rustc --version
             Write-Host "Cache access on $target"
