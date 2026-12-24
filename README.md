@@ -1,0 +1,53 @@
+# bomalloc
+
+An experimental Rust allocator for hosted runtimes and kernels. The first crate,
+[`bomalloc-core`](crates/bomalloc-core), is `#![no_std]` and has no runtime
+dependencies. It can run before a global allocator exists.
+
+## Try the core
+
+```sh
+cargo run --locked --example handoff
+cargo test --locked
+cargo build --locked --release --lib --target aarch64-unknown-none-softfloat
+```
+
+The [handoff example](crates/bomalloc-core/examples/handoff.rs) uses the system
+allocator as a test source. An embedding supplies its own `SegmentSource`
+and shares one `Arena` between workers. Keep a `Local` per execution context
+and flush it before parking. A worker can release objects from a different
+worker in the same arena. Dropping a local relinquishes its leases.
+
+## Layout
+
+| Request | Storage |
+| --- | --- |
+| Size and alignment at most 4 KiB | 48 size classes, one 32 KiB slice per lease |
+| Remaining requests up to 1 MiB in both size and alignment | Contiguous 4 KiB logical pages |
+| Larger size or alignment | Direct source allocation with the original layout |
+
+Zero-size requests return `None`. Each pooled segment is 2 MiB aligned and
+2 MiB long. Slice zero contains metadata, leaving 63 slices or 504 pages for
+objects. A 4,097-byte allocation occupies two pages. Logical pages carry no
+implicit promise of physical contiguity or OS-level discard.
+
+The arena limit counts bytes requested from the source, including idle pooled
+segments. Use `Arena::collect` to release empty segments. Direct allocations
+must be explicitly freed. All pointer lifetimes end no later than arena drop.
+
+## Status
+
+This is a new implementation. It does not install a process allocator,
+change Trames, or take ownership of guest frames. The core implements
+exclusive small-object leases, remote publication, adoption of unleased
+slices, bounded backing charges, and cooperative reclamation. It does not
+yet implement adaptive batching, hardware topology policy, or OS backends.
+
+Read [the ownership protocol](docs/ownership.md) before implementing a
+source or changing synchronization. In particular, a busy directory shard
+can cause a transient allocation failure under a tight limit. No production
+readiness or performance claims are made.
+
+## License
+
+Available under either [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).

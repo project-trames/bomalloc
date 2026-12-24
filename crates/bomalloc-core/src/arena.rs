@@ -1,0 +1,248 @@
+use core::alloc::Layout;
+use core::ptr::NonNull;
+use core::sync::atomic::{AtomicUsize, Ordering};
+
+use crate::SEGMENT_SIZE;
+use crate::class::{CLASSES, Class, Route, route};
+use crate::directory::Directory;
+use crate::segment::{self, Lease, Visit};
+
+const SEGMENT: Layout = match Layout::from_size_align(SEGMENT_SIZE, SEGMENT_SIZE) {
+    Ok(layout) => layout,
+    Err(_) => panic!("invalid segment geometry"),
+};
+
+/// Backing memory for pooled segments and direct allocations.
+///
+/// # Safety
+///
+/// For every successful nonzero request the source must provide a disjoint,
+/// writable allocation of at least the requested size and alignment. It must
+/// remain at a stable address until released with the same layout. Shared
+/// implementations must allow calls from different contexts, including
+/// release on a different thread. A source must not unwind or recursively
+/// call the arena it backs.
+pub unsafe trait SegmentSource {
+    /// Obtain uninitialized storage, or return `None` without side effects.
+    fn acquire(&self, layout: Layout) -> Option<NonNull<u8>>;
+
+    /// Return backing storage.
+    ///
+    /// # Safety
+    ///
+    /// The pointer and layout must match a live acquisition from this
+    /// source. There must be no further accesses to the allocation.
+    unsafe fn release(&self, ptr: NonNull<u8>, layout: Layout);
+}
+
+/// An independent allocation domain with a hard limit on requested backing
+/// bytes. A pooled segment costs 2 MiB including its header. A direct request
+/// costs its exact layout size. Source overhead and RSS are not measured.
+///
+/// Raw pointers must not be used after the arena or its backing is dropped.
+/// Free direct allocations explicitly; the arena owns a directory of pooled
+/// segments only. Dropping the arena returns all remaining pooled segments.
+pub struct Arena<S: SegmentSource> {
+    source: S,
+    limit: usize,
+    reserved: AtomicUsize,
+    next_shard: AtomicUsize,
+    directory: Directory,
+}
+
+impl<S: SegmentSource> Arena<S> {
+    /// Construct an empty arena. No backing is requested until first use.
+    pub const fn new(source: S, limit: usize) -> Self {
+        Self {
+            source,
+            limit,
+            reserved: AtomicUsize::new(0),
+            next_shard: AtomicUsize::new(0),
+            directory: Directory::new(),
+        }
+    }
+
+    /// Create an exclusive cache. Keep it between calls for local reuse.
+    pub const fn local(&self) -> Local<'_, S> {
+        Local {
+            arena: self,
+            hot: [const { None }; CLASSES],
+            hint: 0,
+        }
+    }
+
+    /// Bytes charged, including pending acquisitions and idle segments.
+    pub fn reserved(&self) -> usize {
+        self.reserved.load(Ordering::Relaxed)
+    }
+
+    fn acquire(&self, layout: Layout) -> Option<NonNull<u8>> {
+        let n = layout.size();
+        // This counter conveys no ownership, only a numeric limit.
+        let mut old = self.reserved();
+        loop {
+            let new = old.checked_add(n).filter(|&total| total <= self.limit)?;
+            match self.reserved.compare_exchange_weak(
+                old,
+                new,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => break,
+                Err(actual) => old = actual,
+            }
+        }
+        let result = self.source.acquire(layout);
+        if result.is_none() {
+            self.reserved.fetch_sub(n, Ordering::Relaxed);
+        }
+        result
+    }
+
+    // SAFETY: storage came from this arena and no references remain.
+    unsafe fn release(&self, ptr: NonNull<u8>, layout: Layout) {
+        unsafe { self.source.release(ptr, layout) };
+        self.reserved.fetch_sub(layout.size(), Ordering::Relaxed);
+    }
+
+    fn pooled<T>(
+        &self,
+        hint: &mut usize,
+        mut request: impl FnMut(&mut Visit) -> Option<T>,
+    ) -> Option<T> {
+        if let Some(value) = self.directory.find(hint, &mut request) {
+            return Some(value);
+        }
+        let raw = self.acquire(SEGMENT)?;
+        // SAFETY: the source supplied an exclusive aligned segment.
+        let mut new = unsafe { Visit::init(raw) };
+        let result = request(&mut new);
+        *hint = self.next_shard.fetch_add(1, Ordering::Relaxed) % crate::directory::SHARDS;
+        self.directory.push(*hint, new);
+        result
+    }
+
+    /// Allocate without retaining a local cache. Zero size returns `None`.
+    /// Under pressure a busy shard can cause a transient failure.
+    pub fn try_alloc(&self, layout: Layout) -> Option<NonNull<u8>> {
+        self.local().try_alloc(layout)
+    }
+
+    /// Return an object from any context, even after its original local has
+    /// gone away. Pooled memory becomes reusable on a subsequent visit.
+    ///
+    /// # Safety
+    ///
+    /// Pass the original live pointer and exact layout from this arena.
+    /// The caller must exclusively own the object and never access it again.
+    pub unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
+        // SAFETY: routing depends only on the original layout.
+        unsafe {
+            match route(layout) {
+                Route::Small(_) => segment::return_small(ptr.as_ptr()),
+                Route::Pages { count, .. } => segment::return_pages(ptr.as_ptr(), count),
+                Route::Direct => self.release(ptr, layout),
+            }
+        }
+    }
+
+    /// Reap returned objects in unleased slices and release whole empty
+    /// segments. Skips busy shards. Returns bytes given back to the source.
+    pub fn collect(&self) -> usize {
+        let mut bytes = 0;
+        self.directory.collect(|base| {
+            // SAFETY: this segment has been detached after proving it empty.
+            unsafe { self.release(base, SEGMENT) };
+            bytes += SEGMENT_SIZE;
+        });
+        bytes
+    }
+}
+
+impl<S: SegmentSource> Drop for Arena<S> {
+    fn drop(&mut self) {
+        self.directory.clear(|base| {
+            // SAFETY: exclusive access to the arena ends pooled lifetimes.
+            unsafe { self.source.release(base, SEGMENT) };
+        });
+    }
+}
+
+/// One execution context's small-object leases. Exclusive access replaces
+/// owner IDs and TLS. Flush before a long park; drop also gives up all leases.
+/// Live allocations may outlive the local, but never the arena.
+pub struct Local<'a, S: SegmentSource> {
+    arena: &'a Arena<S>,
+    hot: [Option<Lease>; CLASSES],
+    hint: usize,
+}
+
+impl<S: SegmentSource> Local<'_, S> {
+    /// Relinquish all leases without waiting for live objects or producers.
+    pub fn flush(&mut self) {
+        for lease in &mut self.hot {
+            *lease = None;
+        }
+    }
+
+    /// Allocate uninitialized storage. Zero size returns `None`. On a miss
+    /// under pressure, relinquish leases and collect before retrying once.
+    #[inline]
+    pub fn try_alloc(&mut self, layout: Layout) -> Option<NonNull<u8>> {
+        if layout.size() == 0 {
+            return None;
+        }
+        let route = route(layout);
+        if let Route::Small(class) = route {
+            if let Some(lease) = &mut self.hot[class.index] {
+                if let Some(block) = NonNull::new(lease.take(class)) {
+                    return Some(block);
+                }
+            }
+            self.hot[class.index] = None;
+        }
+        self.slow(route, layout).or_else(|| {
+            self.flush();
+            self.arena.collect();
+            self.slow(route, layout)
+        })
+    }
+
+    #[inline(never)]
+    fn slow(&mut self, route: Route, layout: Layout) -> Option<NonNull<u8>> {
+        match route {
+            Route::Small(class) => self.refill(class),
+            Route::Pages { count, align } => {
+                self.arena.pooled(&mut self.hint, |v| v.pages(count, align))
+            }
+            Route::Direct => self.arena.acquire(layout),
+        }
+    }
+
+    fn refill(&mut self, class: Class) -> Option<NonNull<u8>> {
+        let mut lease = self.arena.pooled(&mut self.hint, |v| v.lease(class))?;
+        let ptr = lease.take(class);
+        self.hot[class.index] = Some(lease);
+        NonNull::new(ptr)
+    }
+
+    /// Return a block, reusing its storage immediately if we hold its lease.
+    ///
+    /// # Safety
+    ///
+    /// Same requirements as [`Arena::deallocate`]. The allocating local need
+    /// not be the same, but the arena must match.
+    #[inline]
+    pub unsafe fn deallocate(&mut self, ptr: NonNull<u8>, layout: Layout) {
+        if let Route::Small(class) = route(layout) {
+            if let Some(lease) = &mut self.hot[class.index] {
+                // SAFETY: caller supplies a unique small object from this arena.
+                if unsafe { lease.try_put(ptr.as_ptr()) } {
+                    return;
+                }
+            }
+        }
+        // SAFETY: the local path did not consume the object.
+        unsafe { self.arena.deallocate(ptr, layout) };
+    }
+}
