@@ -16,6 +16,9 @@ mod arena;
 mod cache;
 mod class;
 mod directory;
+#[cfg(feature = "bench-internals")]
+#[doc(hidden)]
+pub mod inspect;
 mod pages;
 mod protocol;
 mod run;

@@ -21,3 +21,17 @@ serde_json = "1.0.151"
 lto = "thin"
 codegen-units = 1
 panic = "abort"
+
+[dependencies.bomalloc-core]
+path = "../crates/bomalloc-core"
+optional = true
+features = ["bench-internals"]
+
+[features]
+lab = ["dep:bomalloc-core"]
+counts = ["lab", "bomalloc-core/bench-counters"]
+
+[[bin]]
+name = "allocator-lab"
+path = "src/bin/allocator-lab.rs"
+required-features = ["lab"]

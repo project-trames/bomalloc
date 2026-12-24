@@ -38,11 +38,13 @@ jobs:
         run: |
           cargo fmt --manifest-path benchmarks/Cargo.toml --check
           cargo clippy --manifest-path benchmarks/Cargo.toml --release --locked --all-targets -- -D warnings
+          cargo clippy --manifest-path benchmarks/Cargo.toml --release --locked --features counts --bin allocator-lab -- -D warnings
           python3 -B benchmarks/test_runner.py
           python3 -B benchmarks/summary.py --check
           python3 -B benchmarks/trames/trial.py --check benchmarks/trames/results/darwin-arm64
           python3 -B benchmarks/trames/trial.py --check benchmarks/trames/results/linux-arm64
           python3 benchmarks/run.py target/compare-smoke --rounds 1 --scale 1
+          python3 -B benchmarks/lab.py target/lab-smoke --rounds 1 --scale 1 --verify-source
 
   windows:
     runs-on: windows-latest

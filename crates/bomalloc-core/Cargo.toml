@@ -13,3 +13,9 @@ loom = "0.7.2"
 [[bench]]
 name = "scaling"
 harness = false
+
+[features]
+# Read-only layout and word inspection for the separate experiment runner.
+bench-internals = []
+# Instrumented builds are never used for timings.
+bench-counters = ["bench-internals"]

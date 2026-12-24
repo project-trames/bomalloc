@@ -78,7 +78,7 @@ fn base_of(block: *mut u8) -> *mut Header {
 }
 
 #[inline]
-unsafe fn slot_of(block: *mut u8) -> *mut Slot {
+pub(crate) unsafe fn slot_of(block: *mut u8) -> *mut Slot {
     let index = block.addr() % SEGMENT_SIZE / SLICE_SIZE;
     // SAFETY: only called for live allocations inside a pooled segment.
     unsafe { &raw mut (*base_of(block)).slots[index] }
@@ -88,6 +88,8 @@ unsafe fn slot_of(block: *mut u8) -> *mut Slot {
 pub(crate) unsafe fn return_small(block: *mut u8, stride: usize) {
     // SAFETY: an outstanding block pins both the slot and its stride.
     let (word, mask) = unsafe { Slot::target(slot_of(block), block, stride) };
+    #[cfg(feature = "bench-counters")]
+    crate::inspect::PUBLISHED.fetch_add(1, Ordering::Relaxed);
     protocol::publish_returns(unsafe { &*word }, mask);
 }
 
@@ -116,7 +118,16 @@ impl Pending {
         // SAFETY: the original layout determines the active stride.
         let (word, mask) = unsafe { Slot::target(slot_of(block), block, class.stride) };
         if !self.enabled {
+            #[cfg(feature = "bench-counters")]
+            crate::inspect::PUBLISHED.fetch_add(1, Ordering::Relaxed);
             return protocol::publish_returns(unsafe { &*word }, mask);
+        }
+        #[cfg(feature = "bench-counters")]
+        {
+            crate::inspect::PENDING.fetch_add(1, Ordering::Relaxed);
+            if !self.word.is_null() && self.word != word {
+                crate::inspect::SWITCHES.fetch_add(1, Ordering::Relaxed);
+            }
         }
         if self.word != word {
             self.flush();
@@ -124,6 +135,8 @@ impl Pending {
         }
         self.mask |= mask;
         self.len += 1;
+        #[cfg(feature = "bench-counters")]
+        crate::inspect::PEAK.fetch_max(self.len as usize, Ordering::Relaxed);
         if self.len == 16 || (self.len as usize + 1) * class.stride > 16 * 1024 {
             self.flush();
         }
@@ -132,6 +145,8 @@ impl Pending {
     #[inline]
     pub fn flush(&mut self) {
         if self.mask != 0 {
+            #[cfg(feature = "bench-counters")]
+            crate::inspect::PUBLISHED.fetch_add(1, Ordering::Relaxed);
             self.len = 0;
             let mask = core::mem::take(&mut self.mask);
             let word = core::mem::replace(&mut self.word, core::ptr::null());
@@ -169,6 +184,25 @@ pub(crate) struct Bin {
 }
 
 impl Bin {
+    // At a quiescent boundary the owner can walk its private chain without
+    // publishing any of the links or touching the lease state.
+    #[cfg(feature = "bench-internals")]
+    pub fn inspect(&self, record: &mut impl FnMut(usize)) -> (usize, usize) {
+        let mut ptr = self.first;
+        let mut count = 0;
+        while !ptr.is_null() {
+            record(base_of(ptr).addr());
+            count += 1;
+            assert!(count <= self.capacity as usize);
+            // SAFETY: each private link was initialized by put or grow.
+            ptr = unsafe { ptr.cast::<*mut u8>().read() };
+        }
+        (
+            self.capacity as usize * self.bytes as usize,
+            count * self.bytes as usize,
+        )
+    }
+
     pub const fn new() -> Self {
         Self {
             first: core::ptr::null_mut(),

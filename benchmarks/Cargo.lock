@@ -16,6 +16,7 @@ name = "bomalloc-compare"
 version = "0.1.0"
 dependencies = [
  "bomalloc",
+ "bomalloc-core",
  "bomalloc-ffi",
  "libc",
  "libsqlite3-sys",

@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+import lab
 import run
 
 
@@ -78,6 +79,38 @@ class RunnerTests(unittest.TestCase):
         self.rows.pop(0)
         with self.assertRaises(ValueError):
             self.verify()
+
+
+class LabTests(unittest.TestCase):
+    def test_lab_rotation(self):
+        order = {}
+        for _, group, case, pos, mode in lab.schedule(lab.GROUPS, 12, lab.SEED):
+            order.setdefault((group, case, mode), []).append(pos)
+        for (group, _, _), positions in order.items():
+            count = len(lab.GROUPS[group][0])
+            self.assertEqual(sorted(positions), sorted(list(range(1, count+1)) * (12//count)))
+
+    def test_publication_and_control_accounting(self):
+        row = dict(group="order", mode="batched", case="4", operations=64, counts=True,
+                   counters=dict(pending=64, published=16, peak=4, released=0, drained=64))
+        lab.validate(row)
+        for key, val in (("peak", 17), ("pending", 63), ("drained", 63),
+                         ("released", 1), ("published", 0)):
+            bad = dict(row, counters={**row["counters"], key:val})
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                lab.validate(bad)
+        with self.assertRaises(ValueError):
+            lab.validate(dict(row, group="packets", mode="channel"))
+
+    def test_payload_and_reissue_checks(self):
+        row = dict(group="layout", mode="abi", case="mixed", operations=1,
+                   trace="a", counts=True, sizes=[dict(n=4096, stride=4096, allocs=1, frees=1)])
+        with self.assertRaises(ValueError):
+            lab.validate(row)
+        lab.validate(dict(row, mode="raw"))
+        with self.assertRaises(ValueError):
+            lab.validate(dict(group="remote", mode="default", case="1", operations=1,
+                              counts=False, elapsed_ns=2, combined_ns=2, refill_ns=5))
 
 
 if __name__ == "__main__":

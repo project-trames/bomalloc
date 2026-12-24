@@ -9,6 +9,10 @@ See the [three-platform comparison](results/README.md) for 5,280 samples,
 including the [full ratio tables](results/tables.md) and [offline viewer](results/index.html).
 Open the HTML file from your local checkout.
 
+Use the separate [mechanism experiments](lab.md) to investigate C layouts,
+ownership transfer, automatic collection, role changes and mapping reuse.
+Their instrumented binaries never provide performance measurements.
+
 The optional [Trames memory trial](trames/README.md) runs seven more
 configurations with a pinned local runtime checkout. It has its own
 lockfile, results and source digest.

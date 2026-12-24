@@ -1,0 +1,119 @@
+# Allocator mechanism experiments
+
+Run on an otherwise idle macOS or Linux machine with the same prerequisites
+as the [comparison suite](README.md).
+
+```sh
+python3 -B benchmarks/lab.py target/lab --rounds 12 --scale 4 --verify-source
+python3 -B benchmarks/lab.py target/lab --report-only
+python3 -B benchmarks/lab.py target/layout --groups layout
+python3 -B benchmarks/lab.py target/returns --groups order line packets remote
+python3 -B benchmarks/lab.py target/idle --groups roles huge
+```
+
+Each trial starts a fresh process. The runner rotates a shuffled order per
+case so each mode has equal exposure to each position over 12 rounds. It
+records the schedule, source and executable hashes, every measurement and
+all diagnostic counts. An independent `counts` build runs once per mode
+and case. Its diagnostics can perturb scheduling. Only the `lab` build
+produces timings. Neither feature is enabled by default in the allocator.
+The report shows medians and relative median absolute deviations. Use the
+same revision and machine for paired experiments.
+
+## Layout and C calls
+
+Three replays use 16-byte alignment. The first passes the requested length
+to the Rust global allocator. The second reserves 16 extra bytes and
+offsets the returned pointer without storing metadata. The last calls the
+real `bo_*` functions through opaque function pointers. The final step
+includes both metadata traffic and external calls. It cannot assign a
+separate cost to either one.
+
+The mixed case uses the C comparison's eight sizes, seed and 1,024 live
+slots. It repeats a precomputed 262,144-step trace per scale unit, keeping
+the window alive across repeats. Each replacement allocates before freeing
+the old object, writes both ends and reads the leading marker upon release.
+Other replacement tests change the sizes only. The query case times size
+lookups on a prebuilt window. The resize unit is one complete chain from
+64 to 97, 256, 1,024, 4,096, 16,384 and 128 bytes with a marker check at
+each step. These traces exclude generation, and their absolute times
+should be compared within this experiment.
+
+SQLite uses exactly the [comparison SQL and adapters](src/sqlite.rs) to
+capture the real allocation, free, resize and size-query sequence before
+timing. It closes the database, verifies shutdown, collects the heap and
+replays the resulting trace on all paths. The unit here is **one callback**.
+The separate application trial measures the live SQL workload per inserted
+row. The replay reproduces lifetimes and sizes, with synthetic payload
+touches. Each platform records its own sequence. The runner verifies both
+the SQL checksum and an address-independent sequence signature within
+a platform.
+
+The diagnostic record groups counts by requested length. The stride is
+the size class or whole logical page capacity including any prefix and
+padding. For direct mappings it excludes source-specific padding. A resize
+counts at the destination length. Copy counts use the smaller original
+and new lengths on moved blocks, with the 16-byte prefix included in
+`copied` and excluded in `payload_copied`.
+
+## Publication and ownership
+
+* `order` fills four sources with 64-byte objects. One worker frees them
+  linearly, cycling sources after 1, 4, 16 or 64 objects, or in a global
+  permutation. The first measurement includes the final flush. Reissue
+  uses the original contexts and includes a first-byte write. The arena
+  limit is exactly the original working set. Sorting both address sets
+  checks for duplicates and missing objects outside the timer.
+* `line` verifies every word and bit using live addresses. In each wave
+  four workers write different quarters of one word, distinct words on
+  one 64-byte line, or words on distinct 128-byte lines. Each worker
+  releases 128 objects per wave. The workers synchronize at the start of
+  a wave and can drift within it. The reported release time sums the
+  slowest worker duration of each wave. The raw `wall_ns` also includes
+  barrier costs. These are controlled stress tests, with the same number
+  of publications within each mode.
+* `remote` uses the hosted heap with automatic collection enabled or
+  deferred, with one or four contiguous partitions. It records bytes
+  reserved before and after free, then reissues and touches all objects.
+  Reissue starts after worker joins. Joining and explicit final collection
+  are excluded from the combined time.
+* `packets` has four producers, four bounded channels of depth eight and
+  one consumer. Every step takes one 64-object packet from each source.
+  Only the order of consumption varies. Random order permutes one set of
+  256 inputs. The control transmits equally sized opaque tokens without
+  heap operations on the tested allocator. Queue overhead and overlap
+  depend on the schedule, so subtracting the control is inappropriate.
+
+P99 is a **batch** duration. It covers 256 frees for `order`, one
+four-worker wave for `line`, or receiving and consuming 256 objects for
+`packets`. The latter includes channel waits. Every scale has at least
+252 such samples. The diagnostics count successful local returns, bin
+hits, items entering Pending, interrupted masks, published masks,
+outstanding objects reclaimed by a drain or retirement, the largest
+private batch, sweeps and released bytes. The release operation is a
+single atomic fetch-or. There is no compare-exchange retry statistic.
+
+## Worker retention and huge mappings
+
+Four workers keep buffered locals with hosted-style automatic collection
+on an explicit arena backed by the OS. Two pairs exchange objects three
+times, swapping producer and consumer after each wave. All workers
+remain parked during memory sampling. The sparse stress case offers one
+4 KiB object per source segment to the receiving cache and releases all
+other objects directly to the arena. This deliberately maximizes pinning.
+
+Compare no hint, collection from the controller alone, worker flushes
+alone, and flushes followed by controller collection. Diagnostics walk
+the private bins during quiescence to count occupied bytes, capacity
+and distinct referenced segments. Other pins, including leases and
+pending masks, can also keep segments alive. The resumed measurement
+averages four worker-local first batches of 256 allocations including
+page touches. A worker's waiting time is outside this interval.
+
+The hosted huge-buffer cases release one or two large allocations.
+Growth adds a small backing request after the second return. Measure
+one full allocation and page touch after 150 ms idle. The role tests
+use the same idle interval. Report reserved bytes separately from process
+RSS and Darwin physical footprint. Process-wide deltas include harness
+storage. The final assertion requires zero reserved bytes after joins
+and explicit collection.

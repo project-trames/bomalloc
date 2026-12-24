@@ -292,6 +292,11 @@ impl<S: SegmentSource> Arena<S> {
             unsafe { self.release(base, SEGMENT) };
             bytes += SEGMENT_SIZE;
         });
+        #[cfg(feature = "bench-counters")]
+        {
+            crate::inspect::SWEEPS.fetch_add(1, Ordering::Relaxed);
+            crate::inspect::RELEASED.fetch_add(bytes, Ordering::Relaxed);
+        }
         bytes
     }
 }
@@ -339,6 +344,17 @@ pub struct Local<'a, S: SegmentSource, const N: usize = 0> {
 }
 
 impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
+    /// Record the segment address of each privately cached block. Returns
+    /// capacity and occupied bytes. Excludes leases and pending masks.
+    #[doc(hidden)]
+    #[cfg(feature = "bench-internals")]
+    pub fn inspect_bins(&self, mut record: impl FnMut(usize)) -> (usize, usize) {
+        self.bins
+            .iter()
+            .map(|b| b.inspect(&mut record))
+            .fold((0, 0), |(c, u), (x, y)| (c + x, u + y))
+    }
+
     /// Prefer existing segments in a logical allocation domain, then
     /// request a new segment there. Fall back to any segment on pressure.
     /// Changing preference publishes all currently held blocks and leases.
@@ -400,6 +416,8 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
                     if let Some(ptr) =
                         self.bins[class.index].take(class.stride as u32, self.locality)
                     {
+                        #[cfg(feature = "bench-counters")]
+                        crate::inspect::REUSED.fetch_add(1, Ordering::Relaxed);
                         return Some(ptr);
                     }
                     return self.refill_small(class, layout);
@@ -578,6 +596,8 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
                     // SAFETY: the original layout determines the same stride
                     // at every use of this bin, including stricter alignments.
                     if unsafe { self.bins[class.index].put(ptr.as_ptr()) } {
+                        #[cfg(feature = "bench-counters")]
+                        crate::inspect::LOCAL.fetch_add(1, Ordering::Relaxed);
                         return;
                     }
                     return unsafe { self.return_small_full(ptr, class) };
@@ -608,7 +628,10 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
     unsafe fn return_small_full(&mut self, ptr: NonNull<u8>, class: Class) {
         // SAFETY: this live block has the same stride as every bin entry.
         if !unsafe { self.bins[class.index].grow(ptr.as_ptr(), &mut self.budget) } {
-            unsafe { self.return_small(ptr, class) }
+            unsafe { self.return_small(ptr, class) };
+        } else {
+            #[cfg(feature = "bench-counters")]
+            crate::inspect::LOCAL.fetch_add(1, Ordering::Relaxed);
         }
     }
 
@@ -617,6 +640,8 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
         if let Some(lease) = &mut self.hot[class.index] {
             // SAFETY: caller supplies a unique small object from this arena.
             if unsafe { lease.try_put(ptr.as_ptr()) } {
+                #[cfg(feature = "bench-counters")]
+                crate::inspect::LOCAL.fetch_add(1, Ordering::Relaxed);
                 return;
             }
         }

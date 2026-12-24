@@ -87,6 +87,11 @@ impl Slot {
             if ready != 0 {
                 state.ready = ready;
                 state.offset = idx * 64;
+                #[cfg(feature = "bench-counters")]
+                crate::inspect::DRAINED.fetch_add(
+                    ready.count_ones() as usize,
+                    core::sync::atomic::Ordering::Relaxed,
+                );
                 state.outstanding -= ready.count_ones() as u16;
                 return;
             }
@@ -113,6 +118,11 @@ impl Slot {
         if !protocol::retire_returns(&self.incoming[..state.words], state.outstanding) {
             return false;
         }
+        #[cfg(feature = "bench-counters")]
+        crate::inspect::DRAINED.fetch_add(
+            state.outstanding as usize,
+            core::sync::atomic::Ordering::Relaxed,
+        );
         state.outstanding = 0;
         true
     }
