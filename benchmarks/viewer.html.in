@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>bomalloc · 分配器性能对照</title>
+<style>
+:root{--paper:#f6f7f9;--ink:#162e40;--mid:#4b6171;--line:#dae1e7;--green:#087762;--red:#b04029;--dim:#657582}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}main{max-width:1160px;margin:auto;padding:36px 28px 60px}
+.top,.tools,.bar,.switches,.badges{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.top,.bar{justify-content:space-between}.brand{font-size:20px;font-weight:800;letter-spacing:-.8px}.mark{display:inline-block;width:17px;height:17px;background:linear-gradient(90deg,#0b806d 45%,transparent 45% 55%,#162e40 55%);margin-right:9px;border-radius:3px;vertical-align:-1px}
+a{color:var(--green)}h1{font-size:clamp(26px,4vw,38px);letter-spacing:-.04em;margin:24px 0 2px}p{color:var(--mid);margin:3px 0 14px}.sub{font-size:13px;color:var(--mid)}
+.tools{margin:26px 0 16px}.tools label{display:grid;gap:5px;font-size:13px;color:var(--mid)}.tools label:first-child{flex:1}select,input,button{font:inherit;color:var(--ink);background:white;border:1px solid #c6d1db;padding:9px 12px;border-radius:8px;min-height:42px}select,input{font-size:15px;min-width:145px;max-width:100%}button,select{cursor:pointer}button{font-weight:600}button[aria-pressed="true"]{color:white;background:var(--ink);border-color:var(--ink)}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #61b0ff;outline-offset:3px}
+.switches{gap:6px}.bar{margin:24px 0 12px}.panel{background:white;border:1px solid var(--line);border-radius:14px;overflow:hidden}.note{padding:16px 18px;color:var(--mid);font-size:13px}
+.badges{padding:17px 18px;gap:22px}.badge{font-size:13px;color:var(--mid)}.badge b{display:block;font-size:28px;line-height:1.1}.good{color:var(--green)}.bad{color:var(--red)}.even{color:var(--dim)}
+.stack{display:flex;height:9px;border-radius:9px;background:#d6dfe6;overflow:hidden;flex:1;min-width:100px}.stack>i:first-child{background:var(--green)}.stack>i:last-child{background:var(--red);margin-left:auto}
+.scroll{overflow-x:auto;overscroll-behavior-x:contain;max-height:68vh}table{border-collapse:separate;border-spacing:0;width:100%;font-size:14px;white-space:nowrap}th,td{text-align:right;border-bottom:1px solid #e8edf1;padding:10px 14px}thead th{position:sticky;top:0;background:#edf2f6;color:#40596c;font-weight:600;font-size:13px;z-index:3}tbody tr:hover td{background:#f1f8f8}td:first-child,th:first-child{text-align:left;position:sticky;left:0;background:white;z-index:2;font-weight:600}thead th:first-child{z-index:4;background:#edf2f6}td:first-child small{font-size:12px;color:var(--dim);margin-left:7px;font-weight:400}.ratio{display:flex;gap:14px;align-items:center;justify-content:flex-end}.track{position:relative;display:block;width:155px;height:11px;background:linear-gradient(90deg,#f8ede8 49.5%,#8094a1 49.5% 50.5%,#e7f5f0 50.5%);border-radius:3px}.track i{position:absolute;top:0;height:11px;background:currentColor;border-radius:2px}.ratio b{min-width:59px}
+#detail{margin:12px 0;min-height:43px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+footer{font-size:13px;margin-top:16px;line-height:1.9;color:var(--mid)}[hidden]{display:none!important}
+.hint{display:none}
+@media(max-width:660px){main{padding:18px 12px}.tools{gap:8px}.tools label:first-child{flex-basis:100%;min-width:0}.badges{gap:14px;padding:14px 12px}.badge b{font-size:23px}.switches button{font-size:14px}.track{width:80px}td,th{padding:9px}.stack{flex-basis:100%}#detail>*{flex:1}table{font-size:13px}.hint{display:block;font-size:12px;color:var(--mid);text-align:right;padding:6px 12px}}
+@media(max-width:365px){.badge{font-size:11px}.badges{gap:9px}.track{width:55px}.ratio{gap:5px}}
+</style>
+<main>
+  <div class="top"><div class="brand"><span class="mark"></span>bomalloc</div><span class="sub" id="meta"></span></div>
+  <h1>分配器性能对照</h1>
+  <p>每次测量启动独立进程，轮换四个分配器的出场顺序。按场景分别比较，保留领先和落后的结果。</p>
+  <div class="tools">
+    <label>运行环境<select id="platform"></select></label>
+    <label>对照分配器<select id="peer"><option value="0">mimalloc</option><option value="1">jemalloc</option><option value="2">System</option></select></label>
+  </div>
+  <div class="bar">
+    <div class="switches" role="group" aria-label="测量维度">
+      <button data-view="speed" aria-pressed="true">吞吐</button>
+      <button data-view="latency" aria-pressed="false">尾延迟</button>
+      <button data-view="memory" aria-pressed="false">内存回落</button>
+    </div>
+    <span class="sub" id="machine"></span>
+  </div>
+  <div id="detail">
+    <select id="suite" aria-label="负载组"><option value="-1">全部吞吐场景</option><option value="0">Rust 分配操作</option><option value="1">跨线程与线程生命周期</option><option value="2">Rust 应用</option><option value="3">C 接口与 SQLite</option></select>
+    <select id="sort" aria-label="排序"><option value="0">按测试顺序</option><option value="1">优先看落后项</option><option value="-1">优先看领先项</option></select>
+    <input type="search" id="query" aria-label="筛选场景名称" placeholder="搜索场景，例如 mixed">
+    <select id="metric" aria-label="内存指标" hidden><option value="rss">驻留内存 RSS</option><option value="footprint">物理内存占用</option></select>
+  </div>
+  <div class="panel">
+    <div id="totals" class="badges" aria-live="polite"></div>
+    <div class="hint">向左滑动表格查看更多 →</div>
+    <div class="scroll" tabindex="0" aria-label="数据表"><table><thead id="cols"></thead><tbody id="rows"></tbody></table></div>
+    <div class="note" id="caption"></div>
+  </div>
+  <footer>
+    <a id="raw" href="#">原始 CSV</a>　<a id="env" href="#">运行环境与校验值</a>　<a href="../README.md">负载定义</a>
+    <br>结果仅反映所列机器和测试条件。Linux ARM64 与 macOS 使用同一台 Apple M6，两个环境分时运行。Linux x86-64 使用共享运行器。
+  </footer>
+</main>
+<script type="application/json" id="data">__RECORDINGS__</script>
+<script>
+"use strict";
+const data = JSON.parse(document.getElementById("data").textContent);
+const el = id => document.getElementById(id);
+const names = ["mimalloc","jemalloc","System"];
+const buttons = document.querySelectorAll("button[data-view]");
+let view = "speed";
+data.forEach((d, i) => el("platform").add(new Option(d.label, i)));
+const n2 = v => v.toLocaleString("zh-CN",{minimumFractionDigits:2, maximumFractionDigits:2});
+const cl = ratio => ratio>1.05 ? "good" : ratio<.95 ? "bad" : "even";
+const title = r => r.case+'<small>× '+r.threads+'</small>';
+const row = cells => '<tr>'+cells.map(c=>'<td>'+c+'</td>').join("")+'</tr>';
+function ratioBar(v) {
+  const w=Math.min(50,Math.abs(Math.log2(v))*25);
+  const start=v>1?50:50-w;
+  return '<span class="ratio '+cl(v)+'"><span class="track"><i style="left:'+start+'%;width:'+w+'%"></i></span><b>'+v.toFixed(2)+'×</b></span>';
+}
+function draw(){
+  const d=data[Number(el("platform").value)],p=Number(el("peer").value),other=names[p];
+  const speed=view==="speed", mem=view==="memory", hasFootprint=!!d.memory[0].footprint;
+  el("meta").textContent=(d.times.length+d.latency.length+d.memory.length)+" 个场景  ·  4 个分配器  ·  "+d.rounds+" 轮";
+  el("machine").textContent=d.cpu+"  ·  "+d.cpus+" CPU  ·  "+d.page/1024+" KiB 页";
+  el("raw").href=d.directory+"/raw.csv";el("env").href=d.directory+"/environment.json";
+  el("detail").hidden=!speed && !(mem&&hasFootprint);
+  ["suite","sort","query"].forEach(id=>el(id).hidden=!speed);
+  el("metric").hidden=!(mem&&hasFootprint);
+  buttons.forEach(b=>b.setAttribute("aria-pressed",String(view===b.dataset.view)));
+  el("totals").hidden=!speed;
+  let cols,html="",caption;
+  if(speed){
+    const q=el("query").value.trim().toLowerCase(),s=Number(el("suite").value),order=Number(el("sort").value);
+    const rows=d.times.filter(r=>(s===-1||r.suite===s)&&r.case.includes(q));
+    if(order)rows.sort((a,b)=>order*(a.ratios[p]-b.ratios[p]));
+    const count=c=>rows.filter(r=>cl(r.ratios[p])===c).length;
+    const badge=(c,t)=>'<span class="badge"><b class="'+c+'">'+count(c)+'</b>'+t+'</span>';
+    const width=c=>100*count(c)/Math.max(1,rows.length);
+    el("totals").innerHTML=badge("good","bomalloc 领先")+badge("even","相差 5% 以内")+badge("bad","bomalloc 落后")+
+      '<div class="stack"><i style="width:'+width("good")+'%"></i><i style="width:'+width("bad")+'%"></i></div>';
+    cols=["场景 × 线程","吞吐比","bomalloc · ns",other+" · ns","胜出轮数","相对 MAD %"];
+    html=rows.map(r=>row([title(r),ratioBar(r.ratios[p]),n2(r.ns[0]),n2(r.ns[p+1]),
+      r.wins[p]+" / "+d.rounds,r.mad[0].toFixed(1)+" / "+r.mad[p+1].toFixed(1)])).join("");
+    if(!rows.length)html='<tr><td colspan="6">没有匹配的场景</td></tr>';
+    caption="每项取墙钟时间除以总操作数的中位数。吞吐比为对照时间除以 bomalloc 时间，大于 1 表示 bomalloc 更快。色条以 1 为中心，按对数缩放，范围为 0.25 至 4 倍。胜出轮数按同轮实测耗时比较。相对 MAD 依次列出双方中位数绝对偏差占各自中位数的百分比。5% 是描述性分档，不能代表统计显著性。";
+  }else if(mem){
+    const key=hasFootprint?el("metric").value:"rss";
+    cols=["场景 × 线程","分配器","请求 / 幸存","满载","释放后","空闲 200 ms","主动回收","最终"];
+    html=d.memory.map(r=>[0,p+1].map(i=>row([title(r),i?other:"bomalloc",r.payload.map(n2).join(" / "),...r[key][i].map(n2)])).join("")).join("");
+    caption="单位为 MiB。内存读数扣除了每次测试开始时的进程基线，负值可能来自工作线程退出。空闲时尚未主动回收，最终值在释放幸存对象并再次回收后测量。macOS 的可回收页仍可能计入 RSS。";
+  }else{
+    cols=["混合负载","分配器","p50","p95","p99","p99.9"];
+    html=d.latency.map(r=>[0,p+1].map(i=>row([r.threads+" 线程",i?other:"bomalloc",...r.ns[i].map(n2)])).join("")).join("");
+    caption="单位为 ns。每 32 次替换采样一次，每列取各进程分位数的中位数。结果包含读钟开销，零表示低于时钟分辨率。";
+  }
+  el("caption").textContent=caption;
+  el("cols").innerHTML="<tr>"+cols.map(c=>'<th scope="col">'+c+"</th>").join("")+"</tr>";
+  el("rows").innerHTML=html;
+  document.querySelector(".scroll").scrollTo(0,0);
+}
+buttons.forEach(b=>b.addEventListener("click",()=>{view=b.dataset.view;draw();}));
+["platform","peer","suite","sort","metric"].forEach(k=>el(k).addEventListener("change",draw));
+el("query").addEventListener("input",draw);
+draw();
+</script>
+</html>

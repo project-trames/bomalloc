@@ -49,8 +49,19 @@ allocations store the requested size and alignment in a private prefix,
 with padding for over-alignment. Never mix them with libc or Rust frees.
 Run `checks/abi.sh` on macOS or Linux for the C integration test.
 
-See the [comparison suite](benchmarks/README.md) for independent runs against
-mimalloc, jemalloc and the system allocator.
+## Performance
+
+The [55-case comparison](benchmarks/results/README.md) includes Rust
+and C allocation, cross-thread frees, whole-program Rust applications,
+SQLite, sampled tail latency and memory retention. The [tables](benchmarks/results/tables.md)
+include every throughput case. Open [the offline chart](benchmarks/results/index.html)
+from a checkout to change the platform and comparison allocator.
+
+On three test environments the four-worker mixed allocation test ran
+at 1.77–2.05× mimalloc throughput and 1.50–1.90× jemalloc throughput.
+Recursive trees were slower than mimalloc on all three. The two Linux
+runs also showed higher p99.9 latency than mimalloc. See the
+[reproduction guide](benchmarks/README.md) for measurement boundaries.
 
 ## Try the core
 
@@ -114,8 +125,8 @@ yet implement automatic hardware topology discovery.
 
 Read [the ownership protocol](docs/ownership.md) before implementing a
 source or changing synchronization. In particular, a busy directory shard
-can cause a transient allocation failure under a tight limit. No production
-readiness or performance claims are made.
+can cause a transient allocation failure under a tight limit. The measured
+workloads do not establish production readiness.
 
 The [segment fill diagnostic](docs/scaling.md) measures allocation cost as
 the working set grows and records the first page-search comparison.

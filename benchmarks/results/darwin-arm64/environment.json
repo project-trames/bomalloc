@@ -1,0 +1,256 @@
+{
+  "schema": 2,
+  "label": "macOS ARM64 (Apple M6)",
+  "os": "Darwin",
+  "arch": "arm64",
+  "started_utc": "2026-12-24T06:13:18.848419+00:00",
+  "cpu": "Apple M6",
+  "libc": [
+    "",
+    ""
+  ],
+  "python": "3.9.6",
+  "rustflags": "",
+  "os_release": "27.0.0",
+  "cpus": 12,
+  "page_bytes": 16384,
+  "rustc": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)",
+  "cc": "Apple clang version 21.0.0 (clang-2100.3.34.2)",
+  "sqlite": "3.55.0",
+  "scale": 4,
+  "rounds": 8,
+  "seed": 1729,
+  "cases": [
+    [
+      "tiny",
+      1
+    ],
+    [
+      "hot",
+      1
+    ],
+    [
+      "hot",
+      4
+    ],
+    [
+      "page",
+      1
+    ],
+    [
+      "bulk",
+      1
+    ],
+    [
+      "bulk",
+      4
+    ],
+    [
+      "small-random",
+      1
+    ],
+    [
+      "small-random",
+      4
+    ],
+    [
+      "boundaries",
+      1
+    ],
+    [
+      "mixed",
+      1
+    ],
+    [
+      "mixed",
+      2
+    ],
+    [
+      "mixed",
+      4
+    ],
+    [
+      "mixed",
+      8
+    ],
+    [
+      "latency",
+      1
+    ],
+    [
+      "latency",
+      4
+    ],
+    [
+      "medium",
+      1
+    ],
+    [
+      "medium",
+      4
+    ],
+    [
+      "aligned",
+      1
+    ],
+    [
+      "zero",
+      1
+    ],
+    [
+      "resize",
+      1
+    ],
+    [
+      "large",
+      1
+    ],
+    [
+      "large-random",
+      1
+    ],
+    [
+      "large-random",
+      4
+    ],
+    [
+      "medium-random",
+      1
+    ],
+    [
+      "medium-random",
+      4
+    ],
+    [
+      "huge",
+      1
+    ],
+    [
+      "remote",
+      1
+    ],
+    [
+      "remote",
+      4
+    ],
+    [
+      "striped",
+      4
+    ],
+    [
+      "shuffled",
+      1
+    ],
+    [
+      "shuffled",
+      4
+    ],
+    [
+      "handoff",
+      2
+    ],
+    [
+      "fanout",
+      5
+    ],
+    [
+      "fanin",
+      5
+    ],
+    [
+      "ring",
+      4
+    ],
+    [
+      "churn",
+      1
+    ],
+    [
+      "json",
+      1
+    ],
+    [
+      "json",
+      4
+    ],
+    [
+      "index",
+      1
+    ],
+    [
+      "index",
+      4
+    ],
+    [
+      "tree",
+      1
+    ],
+    [
+      "tree",
+      4
+    ],
+    [
+      "messages",
+      2
+    ],
+    [
+      "messages",
+      5
+    ],
+    [
+      "c-hot",
+      1
+    ],
+    [
+      "c-mixed",
+      1
+    ],
+    [
+      "c-resize",
+      1
+    ],
+    [
+      "sqlite",
+      1
+    ],
+    [
+      "burst",
+      1
+    ],
+    [
+      "pinned",
+      1
+    ],
+    [
+      "fragmented",
+      1
+    ],
+    [
+      "large-live",
+      1
+    ],
+    [
+      "idle-workers",
+      64
+    ],
+    [
+      "idle-mixed",
+      16
+    ],
+    [
+      "large-wave",
+      4
+    ]
+  ],
+  "source_sha256": "4cc87fa7df9196d3abd00fcc7e3946cc2479f5b918485f86739a258abdbdc17e",
+  "runner_sha256": "3c2ccfef3b05385824543869cb60b3504a5299717ffa5633d9524fee1bcec90b",
+  "binary_sha256": {
+    "bomalloc-compare": "90bb58113985896f6761749fa05bcaff7c9d9c40a26b9005fbbc4cfc8f14da29",
+    "c-api": "cc7e93b455230767d5137473e491c15b556ca056e9a680dc368e2823ec2f53f8",
+    "app-bo": "52186301ebc459e39c32cb934245f614129e4d34c9caf9683205ef180ccae5d1",
+    "app-mi": "f5fb249eb9d45e72fd02276572fd1df6aaddaf5305759d1e0c7d4a0d112ad0a2",
+    "app-je": "9bf4f00b2545b953a266889f7f2c34b94c932080afcd579996032decc4a2060c",
+    "app-sys": "cac1f7299899bc2fca0cfed1584b57ff03a9f71c196ebeaf40a25c5aba1f62f7"
+  },
+  "raw_sha256": "fc119a2b89c5ff853ce07314599c0c0e155a4892e712e9037286c0137ba1cea4"
+}

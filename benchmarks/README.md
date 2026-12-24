@@ -5,6 +5,10 @@ This separate workspace compares bomalloc, mimalloc 3.7.3, tikv-jemallocator
 allocator. The comparison tools and their native libraries are excluded
 from the allocator's dependency graph.
 
+See the [three-platform comparison](results/README.md) for 5,280 samples,
+including the [full ratio tables](results/tables.md) and [offline viewer](results/index.html).
+Open the HTML file from your local checkout.
+
 ## Reproduce
 
 Use an otherwise idle macOS or glibc Linux machine, Rust 1.88 or later,
@@ -15,7 +19,14 @@ python3 benchmarks/run.py target/trial --rounds 8 --scale 4
 python3 benchmarks/run.py target/trial --report-only
 python3 benchmarks/run.py target/focus --cases hot mixed fanout sqlite pinned
 python3 -B benchmarks/test_runner.py
+python3 -B benchmarks/summary.py --check
 ```
+
+The summary command audits the three checked-in CSV files, their
+per-platform reports, cross-platform work and generated tables. Add
+`--verify-source` when checking the measured source revision to confirm
+the allocator, workload and runner hashes. Run without `--check` to
+regenerate the combined tables and standalone HTML file.
 
 Use a fresh output directory. Every case, allocator and repetition gets
 a new process. Each round shuffles the cases with a recorded seed.
