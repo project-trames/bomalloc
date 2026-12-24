@@ -11,6 +11,9 @@ Open the HTML file from your local checkout. The separate
 [six-allocator tables](results/extended.md) add snmalloc and rpmalloc
 on macOS and Linux ARM64. Select a platform marked 六家对照 in the viewer.
 The [extended results](results/six.md) explain the differences.
+The separate [Rust comparison](rust-peers/README.md) runs the same Rust
+workloads with bomalloc, ferroc and talc. It has its own nightly workspace
+and lockfile.
 
 The [mechanism experiments](experiments/README.md) cover C layouts, ownership
 transfer, automatic collection, role changes and mapping reuse. They also
@@ -66,7 +69,7 @@ Use the pre-trim full, freed and idle samples to compare retention.
 
 Use `python3 -B benchmarks/summary.py --check` to audit the archived
 reports. For exact six-way source verification run the same command
-with `--verify-extended` at [the measured revision](https://github.com/project-trames/bomalloc/tree/9c4a3bd7874eedd8822b65896be0c7bc9240a193).
+with `--verify-extended` at [the six-way results revision](https://github.com/project-trames/bomalloc/tree/b7aa7858d103857a24b18a98d97be5d5f5dce378).
 The [earlier six-way report](https://github.com/project-trames/bomalloc/blob/9c4a3bd7874eedd8822b65896be0c7bc9240a193/benchmarks/results/six.md)
 predates the hosted page reserve. Use the [paired experiment](experiments/refill/README.md)
 to measure its effect alongside the hosted fallback changes.

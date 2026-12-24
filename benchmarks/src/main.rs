@@ -1,51 +1,53 @@
+mod measure;
+use measure::measure;
+use std::ptr::null_mut;
 mod memory;
 mod ops;
 mod traffic;
 mod work;
 
-fn measure(a: impl ops::Alloc, allocator: &str, name: &str, threads: usize, scale: usize) {
-    assert!(threads > 0 && scale > 0);
-    if matches!(
-        name,
-        "burst"
-            | "pinned"
-            | "fragmented"
-            | "large-live"
-            | "idle-workers"
-            | "large-wave"
-            | "idle-mixed"
-    ) {
-        memory::measure(a, allocator, name, threads);
-        return;
-    }
-    if matches!(name, "handoff" | "fanout" | "fanin" | "ring") {
-        assert!(threads > 1);
-    }
-    if name == "churn" {
-        assert_eq!(threads, 1);
-    }
-    let (duration, mut sample) = traffic::measure(a, name, threads, scale);
-    let count = sample.operations;
-    let nanos = duration.as_nanos();
-    sample.latency.sort_unstable();
-    let latency = &sample.latency;
-    let percentile = |q| {
-        if latency.is_empty() {
-            0u64
-        } else {
-            latency[latency.len() * q / 100_usize]
+fn trim(name: &str) {
+    match name {
+        "bo" => {
+            bomalloc::BoGlobalAllocator.collect();
         }
-    };
-    let p50 = percentile(50_usize);
-    let p95 = percentile(95_usize);
-    let p99 = percentile(99_usize);
-    let p999 = latency
-        .get(latency.len() * 999 / 1000)
-        .copied()
-        .unwrap_or(0);
-    println!(
-        r#"{{"operations":{count},"elapsed_ns":{nanos},"p50_ns":{p50},"p95_ns":{p95},"p99_ns":{p99},"p999_ns":{p999}}}"#
-    );
+        #[cfg(feature = "extended")]
+        "sn" => unsafe { bomalloc_compare::peers::sn_collect() },
+        #[cfg(feature = "extended")]
+        "rp" => unsafe { bomalloc_compare::peers::rpmalloc_thread_collect() },
+        "mi" => unsafe { mimalloc::sys::mi_collect(true) },
+        "je" => unsafe {
+            // MALLCTL_ARENAS_ALL is 4096 in the pinned jemalloc headers.
+            for key in [c"thread.tcache.flush", c"arena.4096.purge"] {
+                assert_eq!(
+                    tikv_jemalloc_sys::mallctl(key.as_ptr(), null_mut(), null_mut(), null_mut(), 0),
+                    0
+                );
+            }
+        },
+        #[cfg(target_os = "macos")]
+        "sys" => unsafe {
+            unsafe extern "C" {
+                fn malloc_zone_pressure_relief(
+                    zone: *mut libc::malloc_zone_t,
+                    goal: usize,
+                ) -> usize;
+            }
+            malloc_zone_pressure_relief(null_mut(), 0);
+        },
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        "sys" => unsafe {
+            libc::malloc_trim(0);
+        },
+        #[cfg(windows)]
+        "sys" => unsafe {
+            // Rust's System heap is the process heap. Compact it without
+            // evicting the working set of unrelated process allocations.
+            use windows_sys::Win32::System::Memory::{GetProcessHeap, HeapCompact};
+            HeapCompact(GetProcessHeap(), 0);
+        },
+        _ => panic!("no purge API for {name}"),
+    }
 }
 
 fn main() {

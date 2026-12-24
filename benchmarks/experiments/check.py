@@ -77,6 +77,17 @@ if __name__ == "__main__":
                         help="compare current lab records with this checkout")
     args = parser.parse_args()
     windows_cache()
+    rust = ROOT.parent / "rust-peers"
+    rust_versions = set()
+    for host, machine in HOSTS.items():
+        meta = json.loads((rust / host / "environment.json").read_text())
+        if (meta["os"], meta["arch"]) != machine:
+            raise ValueError(f"wrong Rust comparison host for {host}")
+        rust_versions.add(meta["source_sha256"])
+        subprocess.run([sys.executable, "-B", rust / "trial.py", rust / host, "--check",
+                        *(["--verify-source"] if args.verify_source else [])], check=True)
+    if len(rust_versions) != 1:
+        raise ValueError("different Rust comparison sources")
     check("a03f834")
     check("current", current=args.verify_source)
     check("pending", variants=True)
