@@ -1,0 +1,23 @@
+{
+  "host": "Linux",
+  "arch": "aarch64",
+  "release": "7.0.0-44-generic",
+  "cpu": "aarch64",
+  "cpus": 6,
+  "rounds": 16,
+  "scale": 4,
+  "seed": 241224,
+  "rustc": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)",
+  "started": "2026-12-24T09:48:55.714804+00:00",
+  "source_sha256": "136df7db8644a6f188c48576a8b28a37455ab54bcf6e0dc80657d46654b41cf2",
+  "binaries": {
+    "base": "eb68f5068ffb0d469d88b3a5164dae020cf3a647b92c1ec825397184f6f3349b",
+    "size": "eab58d601039a3514ecc756ff08b6f1a2ded26799559636c7c5248bf82463f8a",
+    "key": "b48296189c3d666847a8e14f8d65f000af1d852ad96883a36aca3fbe12bb3602",
+    "packed": "ecd82e03ebd8a8a741d1180e6eccf1d17f89d7ddc50ca0a6f278c4508ed8ba35",
+    "split": "65024ac6f5ac56b6b5e15dcf9e551a529de8d0ec532f1de19590d8d695ba8ad6",
+    "fast": "8c97d4403c8fa8ddd9e72e4ccf5071eac56b8b1c099421000174fbf7a5403f56",
+    "control": "449a851e63ac054bea48a74567a298767ab128bc973963042ee6a1c432871e22"
+  },
+  "raw_sha256": "069326b0951e0a244fcf4b706c141ebdd8b9a05aa69a3a8a155a904c34def314"
+}

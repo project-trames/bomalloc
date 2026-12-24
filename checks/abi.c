@@ -32,6 +32,49 @@ static void resize_across_classes(void) {
     bo_free(p);
 }
 
+// Cover both cache hits and misses across class boundaries. Transfer all
+// live blocks to a fresh thread after flushing the original cache.
+static const size_t sizes[] = {
+    0, 1, 16, 17, 64, 4096, 4592, 4593, 65520, 65521, 131056, 131057, 1048577
+};
+enum { COUNT = sizeof sizes / sizeof sizes[0] };
+
+static void *verify_batch(void *opaque) {
+    unsigned char **blocks = opaque;
+    for (size_t i = 0; i < COUNT; ++i) {
+        unsigned char *p = blocks[i];
+        size_t n = sizes[i];
+        assert(bo_malloc_usable_size(p) == n);
+        if (n) assert(p[n - 1] == i);
+        bo_free(p);
+    }
+    bo_thread_flush();
+    return NULL;
+}
+
+static void transfer_batch(void) {
+    unsigned char *blocks[COUNT];
+    for (size_t i = 0; i < COUNT; ++i) {
+        size_t n = sizes[i];
+        unsigned char *p = bo_calloc(1, n);
+        assert(p && ((uintptr_t)p & 15) == 0 && bo_malloc_usable_size(p) == n);
+        if (n) {
+            assert(!p[n - 1]);
+        }
+        bo_free(p);
+        p = bo_malloc(n);
+        assert(p && ((uintptr_t)p & 15) == 0 && bo_malloc_usable_size(p) == n);
+        if (n) p[n - 1] = (unsigned char)i;
+        assert(!bo_realloc(p, SIZE_MAX));
+        assert(bo_malloc_usable_size(p) == n);
+        blocks[i] = p;
+    }
+    bo_thread_flush();
+    pthread_t worker;
+    assert(!pthread_create(&worker, NULL, verify_batch, blocks));
+    assert(!pthread_join(worker, NULL));
+}
+
 int main(void) {
     assert(bo_allocator_abi_version() == BO_ALLOCATOR_ABI_VERSION);
     assert(bo_allocator_initialize() == BO_OK);
@@ -59,6 +102,7 @@ int main(void) {
     assert(!pthread_join(worker, NULL));
     bo_thread_set_locality(-1);
     resize_across_classes();
+    transfer_batch();
     p = bo_calloc(4096, 2);
     assert(p);
     for (int i = 0; i < 8192; ++i) assert(!((unsigned char *)p)[i]);

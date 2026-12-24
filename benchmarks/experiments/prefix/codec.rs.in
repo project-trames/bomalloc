@@ -1,0 +1,65 @@
+// Replace only the private prefix accessors, preserving the C entry points.
+// A valid alignment fits below FLAG since it is also the payload offset.
+// Read the initialized word first. The other word can be uninitialized.
+const FLAG: usize = 1 << (usize::BITS - 1);
+
+impl Prefix {
+    unsafe fn read(user: *mut c_void) -> Self {
+        unsafe {
+            let tag = user.cast::<usize>().sub(1).read();
+            if tag & FLAG == 0 {
+                return user.cast::<Self>().sub(1).read();
+            }
+            let size = match MODE {
+                Mode::Size => tag ^ FLAG,
+                Mode::Key => user.cast::<usize>().sub(2).read(),
+                Mode::Packed => (tag ^ FLAG) >> 8,
+            };
+            Self { size, align: ALIGN }
+        }
+    }
+
+    unsafe fn finish(self, raw: *mut u8) -> *mut c_void {
+        if raw.is_null() {
+            return null_mut();
+        }
+        unsafe {
+            let user = raw.add(self.align);
+            let tag = user.cast::<usize>().sub(1);
+            if self.align == ALIGN {
+                if matches!(MODE, Mode::Size) {
+                    tag.write(FLAG | self.size);
+                    return user.cast();
+                }
+                if let Some(key) = bomalloc::layout_key(self.original_layout()) {
+                    // The largest cached layout is 128 KiB, also fits on 32-bit.
+                    debug_assert!(self.size < FLAG >> 8);
+                    if matches!(MODE, Mode::Packed) {
+                        tag.write(FLAG | (self.size << 8) | key as usize);
+                    } else {
+                        tag.sub(1).write(self.size);
+                        tag.write(FLAG | key as usize);
+                    }
+                    return user.cast();
+                }
+            }
+            user.cast::<Self>().sub(1).write(self);
+            user.cast()
+        }
+    }
+
+    unsafe fn release(user: *mut c_void) {
+        unsafe {
+            let tag = user.cast::<usize>().sub(1).read();
+            if !matches!(MODE, Mode::Size) && tag & FLAG != 0 {
+                bomalloc::release_key(user.cast::<u8>().sub(ALIGN), tag as u8);
+                return;
+            }
+            let prefix = Self::read(user);
+            Heap.dealloc(
+                user.cast::<u8>().sub(prefix.align),
+                prefix.original_layout(),
+            );
+        }
+    }
+}

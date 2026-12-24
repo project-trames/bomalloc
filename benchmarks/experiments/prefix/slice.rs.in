@@ -1,0 +1,8 @@
+// Each slice gets a fresh class only while empty. The live object pins
+// that assignment until after this read. Never borrow the consumer State.
+#[doc(hidden)]
+#[inline(always)]
+pub unsafe fn slice_key(p: *mut u8) -> u8 {
+    let i = p.addr() % SEGMENT_SIZE / SLICE_SIZE;
+    unsafe { (*base_of(p)).keys[i].load(Ordering::Relaxed) }
+}

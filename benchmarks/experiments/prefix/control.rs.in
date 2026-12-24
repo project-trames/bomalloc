@@ -1,0 +1,94 @@
+// Same opaque callbacks and payload accesses for all four controls.
+// The harness supplies the request length even if the callee ignores it.
+use bomalloc::BoGlobalAllocator as Heap;
+use std::alloc::{GlobalAlloc, Layout};
+use std::hint::black_box;
+use std::time::Instant;
+
+extern "C" fn allocate<const PAD: usize>(n: usize) -> *mut u8 {
+    let layout = Layout::from_size_align(n + PAD, 16).unwrap();
+    let raw = unsafe { Heap.alloc(layout) };
+    if raw.is_null() {
+        raw
+    } else {
+        unsafe { raw.add(PAD) }
+    }
+}
+
+unsafe extern "C" fn free<const PAD: usize>(p: *mut u8, n: usize) {
+    let layout = Layout::from_size_align(n + PAD, 16).unwrap();
+    unsafe { Heap.dealloc(p.sub(PAD), layout) };
+}
+
+extern "C" fn prefix(n: usize) -> *mut u8 {
+    bomalloc_ffi::bo_malloc(n).cast()
+}
+
+unsafe extern "C" fn release(p: *mut u8, _: usize) {
+    unsafe { bomalloc_ffi::bo_free(p.cast()) }
+}
+
+unsafe extern "C" fn slice(p: *mut u8, _: usize) {
+    // SAFETY: this trial allocates only small objects, at align 16.
+    unsafe { bomalloc::release_slice(p) }
+}
+
+type Pair = (
+    extern "C" fn(usize) -> *mut u8,
+    unsafe extern "C" fn(*mut u8, usize),
+);
+
+fn main() {
+    let args: Vec<_> = std::env::args().collect();
+    let pair: Pair = match args[1].as_str() {
+        "sized" => (allocate::<0>, free::<0>),
+        "pad" => (allocate::<16>, free::<16>),
+        "prefix" => (prefix, release),
+        "slice" => (allocate::<0>, slice),
+        _ => unreachable!(),
+    };
+    let (alloc, free) = black_box(pair);
+    let mixed = args[2] == "small";
+    let operations = args[3].parse::<usize>().unwrap() * if mixed { 262144 } else { 2000000 };
+    let mut seed = 1691_u32;
+    let mut slots = [(std::ptr::null_mut::<u8>(), 0); 1024];
+    let mut checksum = 0u64;
+    let begin = Instant::now();
+    for _ in 0..operations {
+        let len = if mixed {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            [16, 25, 40, 65, 120, 512, 1024, 4096][(seed >> 16) as usize % 8]
+        } else {
+            64
+        };
+        let p = alloc(black_box(len));
+        assert!(!p.is_null());
+        // SAFETY: each slot owns its allocation until replaced or drained.
+        unsafe {
+            p.write_volatile(17);
+            p.add(len - 1).write_volatile(29);
+            let (q, n) = if mixed {
+                std::mem::replace(&mut slots[seed as usize % 1024], (p, len))
+            } else {
+                (p, len)
+            };
+            if !q.is_null() {
+                checksum += q.read_volatile() as u64;
+                free(q, n);
+            }
+        }
+    }
+    for (q, n) in slots {
+        if !q.is_null() {
+            unsafe {
+                checksum += q.read_volatile() as u64;
+                free(q, n);
+            }
+        }
+    }
+    let elapsed = begin.elapsed().as_nanos();
+    assert_eq!(checksum, operations as u64 * 17);
+    println!(r#"{{"operations":{operations},"elapsed_ns":{elapsed},"checksum":{checksum}}}"#);
+}

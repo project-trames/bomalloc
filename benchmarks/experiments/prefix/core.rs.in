@@ -1,0 +1,36 @@
+// Included in arena.rs in the temporary experiment checkout only.
+#[doc(hidden)]
+#[inline(always)]
+pub fn layout_key(layout: Layout) -> Option<u8> {
+    bin(layout).map(|i| i as u8)
+}
+
+impl<S: SegmentSource> BufferedLocal<'_, S> {
+    // SAFETY: key is layout_key(layout) for this live allocation.
+    #[doc(hidden)]
+    #[inline(always)]
+    pub unsafe fn release_key(&mut self, ptr: NonNull<u8>, key: u8) {
+        let index = key as usize;
+        if !unsafe { self.bins[index].put(ptr.as_ptr()) } {
+            // The bin fixes the stride, including page counts. Page return
+            // only needs that count. Small returns use the key directly.
+            let layout = Layout::from_size_align(STRIDES[index] as usize, 16).unwrap();
+            unsafe { self.return_full(ptr, layout, index) };
+        }
+    }
+}
+
+impl<S: SegmentSource> BufferedLocal<'_, S> {
+    #[doc(hidden)]
+    #[inline(always)]
+    pub fn pop_key(&mut self, key: u8) -> Option<NonNull<u8>> {
+        let i = key as usize;
+        self.bins[i].take(STRIDES[i], self.locality, &mut self.budget)
+    }
+
+    #[doc(hidden)]
+    #[inline(always)]
+    pub unsafe fn push_key(&mut self, ptr: NonNull<u8>, key: u8) -> bool {
+        unsafe { self.bins[key as usize].put(ptr.as_ptr()) }
+    }
+}

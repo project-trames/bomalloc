@@ -1,0 +1,13 @@
+    // SAFETY: the marked word contains the current live block's key.
+    unsafe {
+        let tag = user.cast::<usize>().sub(1).read();
+        if tag & FLAG != 0 && bomalloc::push_key(user.cast::<u8>().sub(ALIGN), tag as u8) {
+            return;
+        }
+        slow_free(user);
+    }
+}
+
+#[inline(never)]
+unsafe fn slow_free(user: *mut c_void) {
+    unsafe { Prefix::release(user) }

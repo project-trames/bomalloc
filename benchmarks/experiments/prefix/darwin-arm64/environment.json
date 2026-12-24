@@ -1,0 +1,23 @@
+{
+  "host": "Darwin",
+  "arch": "arm64",
+  "release": "27.0.0",
+  "cpu": "arm",
+  "cpus": 12,
+  "rounds": 16,
+  "scale": 4,
+  "seed": 241224,
+  "rustc": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)",
+  "started": "2026-12-24T09:47:52.953842+00:00",
+  "source_sha256": "136df7db8644a6f188c48576a8b28a37455ab54bcf6e0dc80657d46654b41cf2",
+  "binaries": {
+    "base": "cbffbcf51881abe6480ae8fe50372e57e1712e9b96b05d25da8cf2a6f537a740",
+    "size": "9739306753612f186286407849b3d39fd9755ae62013290fe24d952b232c7d8d",
+    "key": "908d178674dd28f05231851e09d8176c8dc766e4f2fcc1ff81b2c85c01cd9961",
+    "packed": "b977bd09006421029da277f435bc290f1aaf6d99f1e78240caf0b47a09cd2098",
+    "split": "fa82f8041cf81133c391052f6e3d39b30b2200b3bc21ca210f3ec780d4a0f776",
+    "fast": "657f9f66b9a531f1d9e58adece240926a247ea241a6df32dfe5efcf43570b10a",
+    "control": "e30ae2b8e15cbf34989f26879bbf35479ef836260bc293304918788b295b8ce6"
+  },
+  "raw_sha256": "f4e59203a4adac7f4df52b510f6d95972b6287a5dd0c853ad1b188cd0babf7c2"
+}

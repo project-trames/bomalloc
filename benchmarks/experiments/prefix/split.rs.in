@@ -1,0 +1,13 @@
+    unsafe {
+        let prefix = Prefix::read(user);
+        if let Some(key) = bomalloc::layout_key(prefix.original_layout()) {
+            if bomalloc::push_key(user.cast::<u8>().sub(prefix.align), key) {
+                return;
+            }
+        }
+        slow_free(user);
+    }
+}
+
+#[inline(never)]
+unsafe fn slow_free(user: *mut c_void) {

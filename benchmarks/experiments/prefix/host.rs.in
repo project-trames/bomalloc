@@ -1,0 +1,25 @@
+#[doc(hidden)]
+pub use bomalloc_core::layout_key;
+
+// SAFETY: the allocation belongs to this heap and key names its live bin.
+#[doc(hidden)]
+#[inline(always)]
+pub unsafe fn release_key(ptr: *mut u8, key: u8) {
+    with_local(|local| unsafe { local.release_key(recover(ptr), key) });
+}
+
+#[doc(hidden)]
+#[inline(always)]
+pub fn pop_key(key: u8) -> Option<NonNull<u8>> {
+    cache::with(|cell| cell.try_borrow_mut().ok()?.pop_key(key)).flatten()
+}
+
+#[doc(hidden)]
+#[inline(always)]
+pub unsafe fn push_key(ptr: *mut u8, key: u8) -> bool {
+    cache::with(|cell| {
+        cell.try_borrow_mut()
+            .is_ok_and(|mut local| unsafe { local.push_key(recover(ptr), key) })
+    })
+    .unwrap_or(false)
+}

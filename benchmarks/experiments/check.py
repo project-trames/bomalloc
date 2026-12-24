@@ -3,6 +3,8 @@
 import argparse
 import csv
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pending
@@ -78,6 +80,17 @@ if __name__ == "__main__":
     check("a03f834")
     check("current", current=args.verify_source)
     check("pending", variants=True)
-    for host in HOSTS:
+    prefix = ROOT / "prefix"
+    versions = set()
+    for host, machine in HOSTS.items():
+        meta = json.loads((prefix / host / "environment.json").read_text())
+        if ((meta["host"], meta["arch"]) != machine or
+                (meta["rounds"], meta["scale"]) != (16, 4)):
+            raise ValueError(f"wrong C prefix trial for {host}")
+        versions.add(meta["source_sha256"])
+        subprocess.run([sys.executable, "-B", prefix / "run_trial.py", "--check", prefix / host,
+                        *(["--verify-source"] if args.verify_source else [])], check=True)
         pairs = scaling.read(ROOT / "scaling" / f"{host}.csv")
         print("scaling", host, len(pairs), "cases", scaling.ROUNDS, "paired rounds")
+    if len(versions) != 1:
+        raise ValueError("different C prefix sources")

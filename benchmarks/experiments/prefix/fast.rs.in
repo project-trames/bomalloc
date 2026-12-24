@@ -1,0 +1,19 @@
+    if size <= 131072 - ALIGN {
+        // SAFETY: bounded positive layout. No over-alignment on bo_malloc.
+        let layout = unsafe { Layout::from_size_align_unchecked(size.max(1) + ALIGN, ALIGN) };
+        if let Some(key) = bomalloc::layout_key(layout) {
+            if let Some(raw) = bomalloc::pop_key(key) {
+                unsafe {
+                    let user = raw.as_ptr().add(ALIGN);
+                    user.cast::<usize>().sub(1).write(FLAG | (size << 8) | key as usize);
+                    return user.cast();
+                }
+            }
+        }
+    }
+    slow_alloc(size)
+}
+
+#[inline(never)]
+fn slow_alloc(size: usize) -> *mut c_void {
+    allocate(size, ALIGN, false)
