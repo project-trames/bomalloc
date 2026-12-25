@@ -6,6 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
+keywords = ["allocator", "no-std", "memory", "concurrent", "arena"]
+categories = ["memory-management", "no-std", "no-std::no-alloc", "concurrency"]
 
 [dev-dependencies]
 loom = "0.7.2"

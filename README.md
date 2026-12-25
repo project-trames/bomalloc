@@ -10,6 +10,8 @@
 </p>
 
 <p align="center">
+  <a href="https://crates.io/crates/bomalloc"><img src="https://img.shields.io/crates/v/bomalloc?style=flat-square&amp;color=f06b45" alt="Crates.io"></a>
+  <a href="https://docs.rs/bomalloc"><img src="https://img.shields.io/docsrs/bomalloc?style=flat-square&amp;color=4c9aff" alt="docs.rs"></a>
   <a href="https://github.com/project-trames/bomalloc/releases/latest"><img src="https://img.shields.io/github/v/release/project-trames/bomalloc?style=flat-square&amp;color=f06b45" alt="Latest release"></a>
   <a href="https://github.com/project-trames/bomalloc/actions/workflows/core.yml"><img src="https://img.shields.io/github/actions/workflow/status/project-trames/bomalloc/core.yml?branch=main&amp;style=flat-square&amp;label=Core%20CI" alt="Core CI"></a>
   <a href="https://github.com/project-trames/bomalloc/actions/workflows/package.yml"><img src="https://img.shields.io/github/actions/workflow/status/project-trames/bomalloc/package.yml?branch=main&amp;style=flat-square&amp;label=Package%20CI" alt="Package CI"></a>
@@ -61,6 +63,11 @@
 
 ### Hosted Rust (`#[global_allocator]`)
 
+```toml
+[dependencies]
+bomalloc = "0.4"
+```
+
 ```rust
 #[global_allocator]
 static GLOBAL: bomalloc::BoGlobalAllocator = bomalloc::BoGlobalAllocator;
@@ -71,6 +78,11 @@ static GLOBAL: bomalloc::BoGlobalAllocator = bomalloc::BoGlobalAllocator;
 - Use `default-features = false` on Linux if you want to disable the default `linux-thp` transparent huge-page hints.
 
 ### `#![no_std]` Core & Freestanding Verification
+
+```toml
+[dependencies]
+bomalloc-core = "0.4"
+```
 
 ```sh
 cargo run --locked --example handoff

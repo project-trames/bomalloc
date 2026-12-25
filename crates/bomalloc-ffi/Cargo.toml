@@ -6,6 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
+keywords = ["allocator", "ffi", "c-api", "memory", "malloc"]
+categories = ["memory-management", "api-bindings"]
 
 [lib]
 crate-type = ["staticlib", "cdylib", "rlib"]
