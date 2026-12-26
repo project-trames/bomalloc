@@ -348,3 +348,66 @@ fn page_reserve_requires_reuse_and_shares_one_budget_across_lengths() {
         assert_eq!(arena.reserved(), 0);
     }
 }
+
+#[test]
+fn small_bins_borrow_only_after_page_reuse_and_share_the_reserve() {
+    // The first allocation after a batch pops the last retained block.
+    fn wave(
+        local: &mut bomalloc_core::BufferedLocal<'_, &Backing>,
+        size: usize,
+        count: usize,
+        retained: usize,
+    ) {
+        let layout = Layout::from_size_align(size, 16).unwrap();
+        let batch: Vec<_> = (0..count)
+            .map(|_| local.try_alloc(layout).unwrap())
+            .collect();
+        for &p in &batch {
+            unsafe { local.deallocate(p, layout) };
+        }
+        let head = local.try_alloc(layout).unwrap();
+        assert_eq!(
+            head,
+            batch[retained - 1],
+            "size {size}, expected {retained} slots"
+        );
+        unsafe { local.deallocate(head, layout) };
+    }
+
+    let backing = Backing::default();
+    let arena = Arena::new(&backing, 8 * SEGMENT_SIZE);
+    let mut local = arena.local_buffered().with_page_reserve();
+    for check_bin_limits in [false, true] {
+        // Beyond the guaranteed first slots, consume exactly 1006.5 KiB.
+        for (size, count) in [
+            (65536, 4),
+            (32768, 8),
+            (16384, 16),
+            (8192, 32),
+            (12288, 9),
+            (3328, 3),
+        ] {
+            wave(&mut local, size, count, count);
+        }
+        wave(&mut local, 4096, 65, 1);
+        // Draining and refilling the 64 KiB list charges 512 KiB of pages.
+        wave(&mut local, 65536, 12, 12);
+        if check_bin_limits {
+            // Test the depth and byte limits independently, with credit left.
+            wave(&mut local, 16, 65, 64);
+            wave(&mut local, 4608, 57, 56);
+        } else {
+            // Borrow exactly 63 * 4096 + 2 * 2048 = 256 KiB.
+            wave(&mut local, 4096, 65, 64);
+            wave(&mut local, 2048, 4, 3);
+            local = local.with_page_reserve();
+            wave(&mut local, 16, 2, 1);
+            // The remaining page charges are capped at 1280 + 512 KiB.
+            wave(&mut local, 65536, 25, 24);
+            wave(&mut local, 32768, 32, 24);
+        }
+        local.flush();
+        arena.collect();
+        assert_eq!(arena.reserved(), 0);
+    }
+}

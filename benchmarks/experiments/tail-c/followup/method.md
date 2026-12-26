@@ -39,7 +39,9 @@ REPO=$PWD
 src=$REPO/benchmarks/experiments/tail-c/followup
 tmp=$(mktemp -d)
 cd "$tmp"
-python3 -B "$src/prepare.py" "$REPO" bundle
+mkdir baseline
+git -C "$REPO" archive 4dacc1e Cargo.toml Cargo.lock crates include benchmarks | tar -xf - -C baseline
+python3 -B "$src/prepare.py" "$tmp/baseline" bundle
 python3 -B "$src/debt.py" bundle
 cp "$src"/{run,limited,repeat,guards,analyze}.py .
 cp "$src/build.sh" .

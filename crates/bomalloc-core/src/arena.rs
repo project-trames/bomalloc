@@ -388,10 +388,12 @@ impl<S: SegmentSource, const N: usize> Drop for Local<'_, S, N> {
 }
 
 impl<S: SegmentSource> BufferedLocal<'_, S> {
-    /// Allow drained page lists to grow on future bursts. At most 2 MiB
-    /// of additional object capacity is shared across all recycled page
-    /// lengths, with a 1536 KiB total limit per such list. A flush clears
-    /// both eligibility and capacity. No backing is acquired by enabling this option.
+    /// Share up to 2 MiB of extra capacity across reused page lists, each
+    /// limited to 1536 KiB total. Once any such list drains, small bins
+    /// may borrow up to 256 KiB combined from the same reserve when their
+    /// ordinary budget runs out. Only the first 64 slots per bin qualify.
+    /// Enabling this option acquires no backing. Flush resets all charges
+    /// and reuse history.
     pub const fn with_page_reserve(mut self) -> Self {
         if self.page_reserve.is_none() {
             self.page_reserve = Some(segment::PageReserve::new());
@@ -538,7 +540,7 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
             }
         } else if N != 0 {
             // The common small-object lease refill never needs to look up
-            // the bin a second time. Only page bins can earn extra capacity.
+            // the bin a second time. Only page misses establish reuse.
             if let Some(reserve) = &mut self.page_reserve {
                 if let Some(index) = bin(layout) {
                     self.bins[index].note_empty(reserve);

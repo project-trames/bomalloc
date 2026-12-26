@@ -5,7 +5,7 @@ use core::cell::UnsafeCell;
 use core::ptr::NonNull;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
 
-use crate::class::Class;
+use crate::class::{Class, MAX_SMALL, MIN};
 use crate::pages::{Map, Returns};
 use crate::protocol;
 use crate::slot::Slot;
@@ -191,26 +191,33 @@ impl Drop for Pending {
 const BASE_DEPTH: usize = 64;
 const SMALL_LIMIT: usize = 512 * 1024;
 const OTHER_LIMIT: usize = 256 * 1024;
-const _: () = assert!(SMALL_LIMIT / crate::class::MIN - BASE_DEPTH <= i16::MAX as usize);
+const _: () = assert!(SMALL_LIMIT / MIN - BASE_DEPTH <= i16::MAX as usize);
 
-// An optional second budget for page lists that have demonstrated reuse.
+// Keep both charges in four bytes. Page runs consume whole pages and small
+// strides are multiples of MIN. Charges last until the next flush.
+const _: () = assert!(PageReserve::TOTAL / PAGE_SIZE <= u16::MAX as usize);
+const _: () = assert!(PageReserve::SMALL_BUDGET / MIN <= u16::MAX as usize);
+
 // Each bit is a run length (2..=32 pages). Only a miss after growing
 // beyond the first slot proves we actually consumed returned blocks.
 pub(crate) struct PageReserve {
     drained: u32,
-    used: u32,
+    pages: u16,
+    small_units: u16,
 }
 
 impl PageReserve {
     pub const fn new() -> Self {
         Self {
             drained: 0,
-            used: 0,
+            pages: 0,
+            small_units: 0,
         }
     }
 
     const TOTAL: usize = 2 * 1024 * 1024;
     const PER_BIN: usize = 1536 * 1024;
+    const SMALL_BUDGET: usize = 256 * 1024;
 
     fn bit(bytes: usize) -> u32 {
         debug_assert!(bytes % PAGE_SIZE == 0 && (2..=32).contains(&(bytes / PAGE_SIZE)));
@@ -218,14 +225,28 @@ impl PageReserve {
     }
 
     fn charge(&mut self, bytes: usize, next: usize) -> bool {
-        if bytes <= crate::class::MAX_SMALL
-            || next * bytes > Self::PER_BIN
-            || self.used as usize + bytes > Self::TOTAL
-            || self.drained & Self::bit(bytes) == 0
-        {
+        let small = self.small_units as usize * MIN;
+        if self.pages as usize * PAGE_SIZE + small + bytes > Self::TOTAL {
             return false;
         }
-        self.used += bytes as u32;
+        if bytes <= MAX_SMALL {
+            // Any drained page list unlocks borrowing for ordinary small
+            // slots. Deep same-segment extensions still need base budget.
+            if self.drained == 0
+                || next > BASE_DEPTH
+                || next * bytes > OTHER_LIMIT
+                || small + bytes > Self::SMALL_BUDGET
+            {
+                return false;
+            }
+            debug_assert_eq!(bytes % MIN, 0);
+            self.small_units += (bytes / MIN) as u16;
+        } else {
+            if next * bytes > Self::PER_BIN || self.drained & Self::bit(bytes) == 0 {
+                return false;
+            }
+            self.pages += (bytes / PAGE_SIZE) as u16;
+        }
         true
     }
 }
@@ -326,7 +347,7 @@ impl Bin {
     // A second slot is paid for only on return to a full bin. Seeing
     // that bin empty again requires actual reuse since the last flush.
     pub fn note_empty(&self, reserve: &mut PageReserve) {
-        if self.capacity > 1 && self.bytes as usize > crate::class::MAX_SMALL {
+        if self.capacity > 1 && self.bytes as usize > MAX_SMALL {
             debug_assert!(self.first.is_null());
             reserve.drained |= PageReserve::bit(self.bytes as usize);
         }
@@ -381,7 +402,7 @@ impl Bin {
             // matching small class or page length can have entered here.
             self.first = unsafe { ptr.cast::<*mut u8>().read() };
             let size = self.bytes as usize;
-            if size <= crate::class::MAX_SMALL {
+            if size <= MAX_SMALL {
                 unsafe { return_small(ptr.as_ptr(), size) };
             } else {
                 unsafe { return_pages(directory, ptr.as_ptr(), size / PAGE_SIZE) };

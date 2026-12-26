@@ -26,7 +26,7 @@ Each pooled segment is **2 MiB-aligned** and **2 MiB long**. Slice 0 stores segm
 2. **`Arena::local_batched()`**: Coalesces consecutive remote returns targeting the same 64-bit bitmap word (up to 16 blocks or 16 KiB) without touching object payloads.
 3. **`Arena::local_buffered()` / `with_page_reserve()`** (hosted default): Adds bounded per-thread free lists opened lazily on first allocation (so pure consumers do not retain other threads' size-class caches).
    - Base capacity: up to **1,600 KiB** per thread across 49 small classes and ordinary page runs up to **128 KiB** (runs above 64 KiB pay for their first slot from the growth budget).
-   - Adaptive page reserve (`with_page_reserve()`): repeatedly drained page lists can share up to **2 MiB** more per thread (**3,648 KiB** total); see [paired refill measurements](../benchmarks/experiments/refill/README.md).
+   - With `with_page_reserve()`, reused page lists can share an extra **2 MiB** per thread. Once a page list demonstrates reuse, small bins can borrow up to **256 KiB combined** from that reserve. The total stays at **3,648 KiB**. See the [capacity rules](ownership.md) and [paired measurements](../benchmarks/experiments/tail-c/followup/README.md).
    - Because cached objects pin their underlying slices/segments, call `flush()` before parking a thread for an extended period.
 
 ## Reclamation & Large-Run Cache

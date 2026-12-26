@@ -173,11 +173,21 @@ requires reuse. Merely returning a batch, even a large one, cannot earn
 the extra capacity. On overflow each eligible list can charge additional
 slots against a shared 2 MiB reserve when its ordinary budget or byte
 limit runs out. The list still stops at 64 runs or 1536 KiB total.
-For example, a 64 KiB list can grow from four runs to 24. Slots grow
-one at a time, without allocating backing in advance. The checks run
-on misses and overflow. A flush closes the lists and clears the charges
-and reuse history. The resulting 3648 KiB limit counts object capacity.
-Even a few blocks can pin many mappings.
+For example, a 64 KiB list can grow from four runs to 24.
+
+Once any page length qualifies, small bins that exhaust their ordinary
+budget can borrow up to **256 KiB combined** from the same 2 MiB reserve.
+Only the first 64 entries of each small bin qualify, subject to its
+256 KiB limit. Deeper same-segment extensions still use ordinary capacity.
+Page lists can consume the entire reserve first. If small bins have already
+borrowed 256 KiB, page lists can charge at most 1792 KiB in total.
+
+Two 16-bit counters record page charges in logical pages and small charges
+in 16-byte units. Slots grow one at a time, without allocating backing
+in advance. A hit changes neither counter. Re-enabling the option keeps
+prior charges. A flush closes the lists and clears both counters and the
+reuse mask. The 3648 KiB limit counts object capacity. Even a few blocks
+can pin many mappings. Plain `local_buffered()` keeps its 1600 KiB limit.
 
 The signed room count equals the smaller of capacity and 64, minus
 the number of cached blocks. A positive value permits an ordinary
