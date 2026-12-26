@@ -1,0 +1,23 @@
+{
+  "base/abi.exe": "6da2b27dd1d27da449e527649774b902ea35c1cb8175459f113e10a09687b08c",
+  "base/bomalloc-compare.exe": "af29c4d3d11b16fa6cef4856fc4595aaa7a8f87152982e5ca3351832dba3437e",
+  "base/bomalloc_ffi.dll": "dfb754bf394d59c1c7874ad8b5a7e86a2084226fa940a7f40377a6e8ae8a663e",
+  "base/burst.exe": "6f9f47303a8a01867cc8a87006f0150b22bc5615ff2fa8cd6b59d506a979ffc3",
+  "base/c-api.exe": "186d05e4cfae6affa12337899277b7ad80173ade05b5e89dc00743fb5f9b00f2",
+  "base/client.exe": "4a63ae8934330b6fd2d6b0c411d19430cc2ec79b626c97111426a63dab5434c3",
+  "base/retention.exe": "2816196fba089724645166aedbf686de01d251fd64916d2797d82d85bf269605",
+  "lend/bomalloc-compare.exe": "3004558293c7ed3e3e55aabdedaebb5c33002f1b402506649ca6cc4b3b57eb44",
+  "lend/c-api.exe": "1f1c86a0fd820573b70993866912da076eff755efab5b3d15a278c66670f1089",
+  "lend/retention.exe": "8632bd9f67e0a3f0888e1c34fcfa00b022c51c7c1c621e98dcab3c9b3d114c0a",
+  "cap/bomalloc-compare.exe": "3d5cf04a8df427a334af1ec9a83b4cee877d40d09f2a1cb4e478985fbad3a208",
+  "cap/c-api.exe": "a3021297c260aa5d06a26ebdd9853a65497fe521417fb0dac8deee67c97eefdf",
+  "cap/retention.exe": "6cb9bd61801b0e90172d8d42feeb7084d8e95ea8cc651dbdcdea01348b2b863a",
+  "tiny/bomalloc-compare.exe": "dc4c272df455543fd6bd737fa23b5dbe86b97f3fe13739139304bcbbecce1ed0",
+  "tiny/c-api.exe": "09579a7246a953b39a76e0dd3b8296ccda14139f07eb4db65c768517d79439a8",
+  "tiny/retention.exe": "96d29fa081a27c8e5b4ca5621271e9fc50d372501e3dd7efd6a9526ed2b4e22f",
+  "once/abi.exe": "ac132850f696ed0bd750fc24868e805f7601544dca3b853446cb93aef1782b12",
+  "once/bomalloc_ffi.dll": "7ab1de586fcc9d9642f24c00dbe32c5792d283118d6ad1f5000a324ad6b7307f",
+  "once/burst.exe": "2ecfdae8606930e2e102b78038280e269ee7ed0e49e6550e97d55411ff56f285",
+  "once/c-api.exe": "081f9bdb1752a42f1f3dc603bc8e6f30dfac6369f4c3bd049c6b792ea8ad557b",
+  "once/client.exe": "3ce09796589b9260e3abd18c7ad1a3c251682df5ed44c80076dcae82e51321c2"
+}

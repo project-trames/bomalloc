@@ -1,5 +1,7 @@
 # bomalloc 尾延迟和 C 接口开销研究
 
+**后续验证**　[四环境复测和方案更新](followup/README.md)覆盖 Windows、Linux x86-64 裸机、macOS 和 Linux ARM64。第 4 节提出的总消耗门槛在八条序列中均未借出，后续改用单独的小对象上限做了对照。Windows C 固定尺寸回退也已复现。
+
 [实验基线 c736b93](https://github.com/project-trames/bomalloc/tree/c736b93a34e957eff2090b6abd2e1d1917145aa7) · [方法、数据和复核](method.md) · [原有页缓存实验](../refill/README.md) · [原有 C 前缀实验](../prefix/README.md)
 
 **建议先研究共享预算和 C 分配入口，保留现有默认实现。** 两组实验都有可重复的局部收益，也都有阻止直接合入的证据。以下均为隔离副本的研究结果。没有改动发布库、默认构建参数、ABI 或版本。基线清单为 0.4.0，三个 crate 的 src 与 v0.1.0 相同。

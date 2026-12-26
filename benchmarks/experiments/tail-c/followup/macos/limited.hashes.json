@@ -1,0 +1,11 @@
+{
+  "base/c-api": "df0741a63c51f0e2572c3c129555a62a4f839a4baabbcae4a6006637acb91e6d",
+  "base/bomalloc-compare": "ebeb975321a4273e1b9ba777dcb3d206b74664fbaae191f882a1644ad8f27a93",
+  "base/retention": "85273eb703334cb152be50197a7a3da53adc55d34c4bf4975f7964fef136af09",
+  "lend/c-api": "d3b6fba46d21a4ec0f34d63b3f95c0ec26251bc133fd6ef765788d6b0e38d1ab",
+  "lend/bomalloc-compare": "ce0435366aff107c925a8f40e94ce2d34d2f962d75b065ce16a4095d189a1d90",
+  "lend/retention": "9243e4dc3a84db596ef2ac18d11c5c2001a77cb7ed524b983171c65c85a88694",
+  "debt256/c-api": "a093e2f454aa9c6885593bc1e2556261f682fddf59c533ace48e6210c6784e6b",
+  "debt256/bomalloc-compare": "684a2fa1e578ca964a870fe6e796f214c011ba7aa56e3f17e5de8a807388d1a5",
+  "debt256/retention": "c95781931c0fa081aba4dd8e8e2e25b51e6e7c25cbb9ad9d5f2ce6e6e0c0e6eb"
+}

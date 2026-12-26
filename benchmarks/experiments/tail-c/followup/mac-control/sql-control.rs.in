@@ -1,0 +1,154 @@
+// Build as benchmarks/src/bin/sql-control.rs against the baseline only.
+#[path = "../lab/capture.rs"]
+mod capture;
+#[path = "../sqlite.rs"]
+mod sqlite;
+
+use libsqlite3_sys::sqlite3_mem_methods;
+use std::ffi::{CStr, CString, c_int, c_void};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::ptr::null_mut;
+use std::sync::OnceLock;
+use std::time::Instant;
+
+#[derive(Clone, Copy, Hash)]
+enum Op {
+    Put(u16, u32), Free(u16), Size(u16), Resize(u16, u32),
+}
+
+type Ptr = *mut c_void;
+type Malloc = unsafe extern "C" fn(usize) -> Ptr;
+type Realloc = unsafe extern "C" fn(Ptr, usize) -> Ptr;
+type Free = unsafe extern "C" fn(Ptr);
+type Size = unsafe extern "C" fn(Ptr) -> usize;
+struct Table(Malloc, Realloc, Free, Size);
+static API: OnceLock<Table> = OnceLock::new();
+
+fn load(path: &str) -> sqlite3_mem_methods {
+    let path = CString::new(path).unwrap();
+    // SAFETY: the named library remains open for the entire process, and
+    // all signatures match the tested bomalloc 2 C ABI in bomalloc.h.
+    let table = unsafe {
+        let handle = libc::dlopen(path.as_ptr(), libc::RTLD_LOCAL | libc::RTLD_NOW | libc::RTLD_FIRST);
+        assert!(!handle.is_null());
+        let lookup = |name: &CStr| {
+            let ptr = libc::dlsym(handle, name.as_ptr());
+            assert!(!ptr.is_null());
+            let mut info: libc::Dl_info = std::mem::zeroed();
+            assert_ne!(libc::dladdr(ptr, &mut info), 0);
+            let library = CStr::from_ptr(info.dli_fname).to_str().unwrap();
+            assert_eq!(std::fs::canonicalize(library).unwrap(), std::fs::canonicalize(path.to_str().unwrap()).unwrap());
+            ptr
+        };
+        let version = std::mem::transmute::<Ptr, unsafe extern "C" fn() -> u32>(lookup(c"bo_allocator_abi_version"));
+        assert_eq!(version(), 2);
+        Table(
+            std::mem::transmute::<Ptr, Malloc>(lookup(c"bo_malloc")),
+            std::mem::transmute::<Ptr, Realloc>(lookup(c"bo_realloc")),
+            std::mem::transmute::<Ptr, Free>(lookup(c"bo_free")),
+            std::mem::transmute::<Ptr, Size>(lookup(c"bo_malloc_usable_size")),
+        )
+    };
+    assert!(API.set(table).is_ok());
+    // SAFETY: SQLite passes allocations back to this same table only.
+    unsafe extern "C" fn alloc(n: c_int) -> Ptr {
+        if n <= 0 { null_mut() } else { unsafe { (API.get().unwrap().0)(n as usize) } }
+    }
+    unsafe extern "C" fn resize(p: Ptr, n: c_int) -> Ptr {
+        if n <= 0 { null_mut() } else { unsafe { (API.get().unwrap().1)(p, n as usize) } }
+    }
+    unsafe extern "C" fn size(p: Ptr) -> c_int {
+        unsafe { (API.get().unwrap().3)(p) }.min(c_int::MAX as usize) as c_int
+    }
+    let mut api = sqlite::methods("bo");
+    api.xMalloc = Some(alloc);
+    api.xRealloc = Some(resize);
+    api.xFree = Some(API.get().unwrap().2);
+    api.xSize = Some(size);
+    api
+}
+
+fn replay(ops: &[Op], slots: usize, scale: usize) -> (usize, u64, u128) {
+    let table = API.get().unwrap();
+    let mut live = vec![(null_mut::<u8>(), 0_u32); slots];
+    let mut checksum = 0;
+    let begin = Instant::now();
+    for _ in 0..scale {
+        for &op in ops {
+            // SAFETY: record verifies exclusive live slots. All pointers
+            // belong to table, allocations are positive, lengths are exact.
+            unsafe {
+                match op {
+                    Op::Put(i, n) => {
+                        let slot = &mut live[i as usize];
+                        assert!(slot.0.is_null() && n > 0);
+                        let p = (table.0)(n as usize).cast::<u8>();
+                        assert!(!p.is_null() && p.addr() % 16 == 0);
+                        p.add(n as usize - 1).write_volatile(29);
+                        p.write_volatile(17);
+                        *slot = (p, n);
+                    }
+                    Op::Size(i) => {
+                        let (p, n) = live[i as usize];
+                        assert!(!p.is_null());
+                        let size = (table.3)(p.cast());
+                        assert_eq!(size, n as usize);
+                        checksum += size as u64;
+                    }
+                    Op::Resize(i, n) => {
+                        let slot = &mut live[i as usize];
+                        assert!(!slot.0.is_null() && n > 0);
+                        let p = (table.1)(slot.0.cast(), n as usize).cast::<u8>();
+                        assert!(!p.is_null() && p.addr() % 16 == 0);
+                        assert_eq!(p.read_volatile(), 17);
+                        *slot = (p, n);
+                    }
+                    Op::Free(i) => {
+                        let slot = &mut live[i as usize];
+                        assert!(!slot.0.is_null());
+                        checksum += slot.0.read_volatile() as u64;
+                        (table.2)(slot.0.cast());
+                        slot.0 = null_mut();
+                    }
+                }
+            }
+        }
+    }
+    let elapsed = begin.elapsed().as_nanos();
+    assert!(live.iter().all(|slot| slot.0.is_null()));
+    (scale * ops.len(), checksum, elapsed)
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    assert_eq!(args.len(), 4);
+    let scale = args[3].parse::<usize>().unwrap();
+    assert!(scale > 0);
+    let api = load(&args[1]);
+    let mut counts = [0_usize; 4];
+    let mut fingerprint = 0_u64;
+    let mut sql = 0_u64;
+    let (operations, checksum, elapsed_ns) = match args[2].as_str() {
+        "replay" => {
+            // This recorder always uses the unchanged, statically linked library.
+            let (ops, slots, sum) = capture::record();
+            sql = sum;
+            let mut hash = DefaultHasher::new();
+            ops.hash(&mut hash);
+            fingerprint = hash.finish();
+            for op in &ops {
+                counts[match op { Op::Put(..) => 0, Op::Resize(..) => 1,
+                    Op::Free(..) => 2, Op::Size(..) => 3 }] += 1;
+            }
+            replay(&ops, slots, scale)
+        }
+        "sqlite" => {
+            let begin = Instant::now();
+            let (n, sum) = sqlite::sqlite(api, scale);
+            (n, sum, begin.elapsed().as_nanos())
+        }
+        _ => panic!("expected sqlite or replay")
+    };
+    println!("{}", serde_json::json!({"operations":operations, "checksum":checksum,
+        "elapsed_ns":elapsed_ns, "m_r_f_s":counts, "trace":fingerprint, "sql":sql}));
+}

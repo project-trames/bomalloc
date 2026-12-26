@@ -1,0 +1,14 @@
+{
+  "bin/base": "fa6701bc0923587a05e80db49886ea64a1c492dba3537b978915e594a3a678d7",
+  "bin/base-lib/burst": "a8e8ee544d845a5746f7e05d55e8394b21c63d1b66e55244cae195783e54ce90",
+  "bin/base-lib/client": "4c240d8822b50ff28d5386e5f8d445e4db57d2f2f8ecbe3118995b323913eb22",
+  "bin/base-lib/libbomalloc_ffi.dylib": "75859ca21802aaa9039e03e7e60788454dc810c252baa561f9cf173d7c08896a",
+  "bin/base.dylib": "75859ca21802aaa9039e03e7e60788454dc810c252baa561f9cf173d7c08896a",
+  "bin/once": "65b4458e318fccccb47e15d5345e558c8c6f76b909eb5d90cf6995f0d1a02c31",
+  "bin/once-lib/burst": "a8e8ee544d845a5746f7e05d55e8394b21c63d1b66e55244cae195783e54ce90",
+  "bin/once-lib/client": "4c240d8822b50ff28d5386e5f8d445e4db57d2f2f8ecbe3118995b323913eb22",
+  "bin/once-lib/libbomalloc_ffi.dylib": "89204c43ff7e66ffee82044e90a15eaab78eae2afda47ae371fbb0da95a9e2e3",
+  "bin/once.dylib": "89204c43ff7e66ffee82044e90a15eaab78eae2afda47ae371fbb0da95a9e2e3",
+  "bin/sql-control": "3c5f5920dd2da936eb60f2581425683529dec186d8432a326018b05fca5aa080",
+  "trial.csv": "e9de523ce9267f9b31a8dbb62879a1bbdece9363b8dc92f5e3b912652df9dfb9"
+}

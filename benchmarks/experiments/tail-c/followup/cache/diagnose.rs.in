@@ -1,0 +1,214 @@
+// Untimed. No other thread uses the global diagnostic counters.
+use bomalloc::{Arena, BufferedLocal, OsSource};
+use bomalloc_core::inspect;
+use std::alloc::Layout;
+use std::sync::atomic::Ordering::Relaxed;
+
+type Owner<'a> = BufferedLocal<'a, OsSource>;
+
+fn layout(size: usize) -> Layout {
+    Layout::from_size_align(size, 16).unwrap()
+}
+
+#[derive(Default)]
+struct Probe {
+    small: usize,
+    page: usize,
+    misses: usize,
+    tiny_misses: usize,
+    small_search: usize,
+    page_search: usize,
+    direct: usize,
+    checksum: u64,
+}
+
+impl Probe {
+    fn take(&mut self, size: usize) {
+        let lookup = usize::from(inspect::reset_search()[0] != 0);
+        let hit = inspect::reset()[6];
+        if size <= 4608 {
+            self.small += 1;
+            self.misses += 1 - hit;
+            if size <= 512 {
+                self.tiny_misses += 1 - hit;
+            }
+            self.small_search += lookup;
+        } else {
+            self.page += 1;
+            self.page_search += lookup;
+        }
+        self.checksum = self.checksum.wrapping_mul(31).wrapping_add(size as u64);
+    }
+
+    fn wave(&mut self, owner: &mut Owner<'_>, size: usize, count: usize) {
+        let l = layout(size);
+        let mut live = Vec::with_capacity(count);
+        for _ in 0..count {
+            let p = owner.try_alloc(l).unwrap();
+            self.take(size);
+            unsafe {
+                p.as_ptr().write_volatile(7);
+                p.as_ptr().add(size - 1).write_volatile(13);
+            }
+            live.push(p);
+        }
+        for p in live {
+            unsafe {
+                assert_eq!(p.as_ptr().read_volatile(), 7);
+                assert_eq!(p.as_ptr().add(size - 1).read_volatile(), 13);
+                owner.deallocate(p, l);
+            }
+        }
+    }
+
+    fn emit(&mut self, owner: &Owner<'_>, mode: &str, case: &str, step: &str) {
+        self.direct = inspect::reset_page_returns();
+        let (budget, used, drained) = owner.balance();
+        let debt = inspect::BORROWED.load(Relaxed);
+        let first = inspect::FIRST.load(Relaxed) as isize;
+        let (capacity, cached) = owner.inspect_bins(|_| {});
+        println!(
+            "{mode},{case},{step},{},{},{},{},{},{},{},{budget},{used},{debt},{drained},{capacity},{cached},{first},{}",
+            self.small,
+            self.page,
+            self.misses,
+            self.small_search,
+            self.page_search,
+            self.direct,
+            self.checksum,
+            self.tiny_misses
+        );
+        *self = Self::default();
+    }
+}
+
+fn scenario(mode: &str, case: &str, f: impl FnOnce(&mut Probe, &mut Owner<'_>, &str, &str)) {
+    let arena = Arena::new(OsSource, usize::MAX);
+    let mut owner = arena
+        .local_buffered()
+        .with_page_reserve()
+        .with_automatic_collection();
+    inspect::BORROWED.store(0, Relaxed);
+    inspect::FIRST.store(usize::MAX, Relaxed);
+    inspect::reset_search();
+    inspect::reset();
+    inspect::reset_page_returns();
+    let mut probe = Probe::default();
+    f(&mut probe, &mut owner, mode, case);
+    owner.flush();
+    assert_eq!(owner.balance(), (1006 * 1024 + 512, 0, 0));
+    arena.collect();
+    assert_eq!(arena.reserved(), 0);
+}
+
+fn mixed(mode: &str, worker: usize) {
+    scenario(mode, &format!("mixed{worker}"), |q, o, m, c| {
+        let mut slots = [None; 1024];
+        let mut state = (123456 + worker * 2) | 1;
+        for i in 1..=524288 {
+            let (slot, size) = mixed_request(&mut state, "mixed");
+            if let Some((old, l)) = slots[slot].take() {
+                unsafe { o.deallocate(old, l) };
+            }
+            let l = layout(size);
+            let p = o.try_alloc(l).unwrap();
+            q.take(size);
+            unsafe {
+                p.as_ptr().write_volatile(7);
+                p.as_ptr().add(size - 1).write_volatile(13);
+            }
+            slots[slot] = Some((p, l));
+            if matches!(i, 1024 | 4096 | 16384 | 524288) {
+                q.emit(o, m, c, &format!("{i}"));
+            }
+        }
+        for (p, l) in slots.into_iter().flatten() {
+            unsafe { o.deallocate(p, l) };
+        }
+        q.emit(o, m, c, "free_all");
+    });
+}
+
+// Fill ordinary capacity to 6.5 KiB remaining. An extra n 64 KiB
+// allocations after draining that list then consume exactly n * 64 KiB.
+fn prefill(q: &mut Probe, o: &mut Owner<'_>, n: usize) {
+    for (kb, count) in [(64, 4), (32, 8), (16, 16), (8, 32), (12, 9)] {
+        q.wave(o, kb * 1024, count);
+    }
+    if n > 0 {
+        q.wave(o, 65536, 4 + n);
+    }
+    assert_eq!(o.balance().0, 6656);
+    assert_eq!(o.balance().1, n * 65536);
+}
+
+fn small(q: &mut Probe, o: &mut Owner<'_>, upper: usize) {
+    for b in (16..=upper).step_by(16) {
+        if inspect::storage(layout(b)).0 == b {
+            q.wave(o, b, (262144 / b).min(64));
+        }
+    }
+}
+
+fn pages(q: &mut Probe, o: &mut Owner<'_>) {
+    q.wave(o, 65536, 24);
+    q.wave(o, 32768, 32);
+}
+
+fn main() {
+    let mode = std::env::args().nth(1).unwrap();
+    let classes = (16..=512)
+        .step_by(16)
+        .filter(|&b| inspect::storage(layout(b)).0 == b);
+    assert_eq!(classes.clone().count(), 24);
+    assert_eq!(classes.sum::<usize>(), 5376);
+    println!(
+        "variant,case,step,small_requests,page_requests,misses,small_search,page_search,page_direct,checksum,ordinary_free,reserve_used,borrowed,drained_mask,capacity,cached,first_used,tiny_misses"
+    );
+    for worker in 0..8 {
+        mixed(&mode, worker);
+    }
+    for n in [0, 1, 4, 7, 8, 9, 16, 20] {
+        for upper in [512, 4608] {
+            scenario(&mode, &format!("pre{n}_s{upper}"), |q, o, m, c| {
+                prefill(q, o, n);
+                q.emit(o, m, c, "pre");
+                small(q, o, upper);
+                q.emit(o, m, c, "fill");
+                small(q, o, upper);
+                q.emit(o, m, c, "reuse");
+                pages(q, o);
+                q.emit(o, m, c, "pages_fill");
+                pages(q, o);
+                q.emit(o, m, c, "pages_reuse");
+            });
+        }
+    }
+    for reverse in [false, true] {
+        scenario(
+            &mode,
+            if reverse {
+                "pages_first"
+            } else {
+                "small_first"
+            },
+            |q, o, m, c| {
+                prefill(q, o, 1);
+                q.emit(o, m, c, "pre");
+                if reverse {
+                    pages(q, o);
+                    small(q, o, 4608);
+                } else {
+                    small(q, o, 4608);
+                    pages(q, o);
+                }
+                q.emit(o, m, c, "fill");
+                for _ in 0..8 {
+                    small(q, o, 4608);
+                    pages(q, o);
+                }
+                q.emit(o, m, c, "reuse8");
+            },
+        );
+    }
+}

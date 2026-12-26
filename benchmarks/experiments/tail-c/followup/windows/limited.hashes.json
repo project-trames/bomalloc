@@ -1,0 +1,11 @@
+{
+  "base/c-api.exe": "186d05e4cfae6affa12337899277b7ad80173ade05b5e89dc00743fb5f9b00f2",
+  "base/bomalloc-compare.exe": "af29c4d3d11b16fa6cef4856fc4595aaa7a8f87152982e5ca3351832dba3437e",
+  "base/retention.exe": "2816196fba089724645166aedbf686de01d251fd64916d2797d82d85bf269605",
+  "lend/c-api.exe": "1f1c86a0fd820573b70993866912da076eff755efab5b3d15a278c66670f1089",
+  "lend/bomalloc-compare.exe": "3004558293c7ed3e3e55aabdedaebb5c33002f1b402506649ca6cc4b3b57eb44",
+  "lend/retention.exe": "8632bd9f67e0a3f0888e1c34fcfa00b022c51c7c1c621e98dcab3c9b3d114c0a",
+  "debt256/c-api.exe": "030395b0aa47cf6ea1ef151a30724606b72b86181afc140569e358ebdf550193",
+  "debt256/bomalloc-compare.exe": "3d90ba591948a0f4824a3b6e58e28778fbe5b275a0f0149a9fe40923cd7f1db6",
+  "debt256/retention.exe": "37bbc03395445294122435f213c52fbbcc25a77f039aee950e149fa55695d578"
+}
