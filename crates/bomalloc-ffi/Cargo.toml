@@ -1,6 +1,6 @@
 [package]
 name = "bomalloc-ffi"
-version = "0.4.0"
+version = "0.4.1"
 description = "Prefixed C allocation API for bomalloc"
 edition.workspace = true
 rust-version.workspace = true
@@ -18,4 +18,4 @@ default = ["linux-thp"]
 linux-thp = ["bomalloc/linux-thp"]
 
 [dependencies]
-bomalloc = { path = "../bomalloc", version = "=0.4.0", default-features = false }
+bomalloc = { path = "../bomalloc", version = "=0.4.1", default-features = false }

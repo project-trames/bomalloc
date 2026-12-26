@@ -13,7 +13,7 @@ dependencies = [
 
 [[package]]
 name = "bomalloc"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "bomalloc-core",
  "libc",
@@ -22,14 +22,14 @@ dependencies = [
 
 [[package]]
 name = "bomalloc-core"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "loom",
 ]
 
 [[package]]
 name = "bomalloc-ffi"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "bomalloc",
 ]

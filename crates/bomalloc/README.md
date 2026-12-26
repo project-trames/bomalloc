@@ -65,7 +65,7 @@ For architecture diagrams, full cross-platform benchmark reports (macOS ARM64, L
 
 ## Status
 
-`bomalloc` `0.4.0` is **experimental**, succeeding the archived `0.3.x` prototype with a rewritten `#![no_std]` core.
+`bomalloc` `0.4.1` is **experimental**, succeeding the archived `0.3.x` prototype with a rewritten `#![no_std]` core. `0.4.1` allows small bins to borrow up to 256 KiB from the shared 2 MiB page reserve (`df258dc`), reducing 4-thread mixed latency and `>= 500 ns` tail frequency across four tested hosts.
 
 ## License
 
