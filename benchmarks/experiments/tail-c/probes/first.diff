@@ -1,0 +1,14 @@
+--- a/crates/bomalloc-core/src/segment.rs
++++ b/crates/bomalloc-core/src/segment.rs
+@@ -359 +359,4 @@
+-            if *budget >= bytes && (capacity + 1) * bytes <= limit {
++            if !reserve.as_mut().is_some_and(|r| r.charge(bytes, capacity + 1)) {
++                if *budget < bytes || (capacity + 1) * bytes > limit {
++                    return false;
++                }
+@@ -361,5 +363,0 @@
+-            } else if !reserve
+-                .as_mut()
+-                .is_some_and(|r| r.charge(bytes, capacity + 1))
+-            {
+-                return false;

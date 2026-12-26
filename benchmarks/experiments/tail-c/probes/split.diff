@@ -1,0 +1,66 @@
+--- a/crates/bomalloc-core/src/arena.rs
++++ b/crates/bomalloc-core/src/arena.rs
+@@ -783,0 +784,18 @@
++
++impl<S: SegmentSource> BufferedLocal<'_, S> {
++    #[doc(hidden)]
++    #[inline(always)]
++    pub fn take_cached(&mut self, layout: Layout) -> Option<NonNull<u8>> {
++        if layout.size() == 0 { return None; }
++        let i = bin(layout)?;
++        self.bins[i].take(STRIDES[i], self.locality, &mut self.budget)
++    }
++
++    /// # Safety
++    /// Same contract as deallocate. Only success consumes the block.
++    #[doc(hidden)]
++    #[inline(always)]
++    pub unsafe fn put_cached(&mut self, p: NonNull<u8>, layout: Layout) -> bool {
++        bin(layout).is_some_and(|i| unsafe { self.bins[i].put(p.as_ptr()) })
++    }
++}
+--- a/crates/bomalloc/src/lib.rs
++++ b/crates/bomalloc/src/lib.rs
+@@ -219,0 +220,14 @@
++
++#[doc(hidden)]
++#[inline(always)]
++pub fn take_cached(layout: Layout) -> Option<NonNull<u8>> {
++    try_local(|l| l.take_cached(layout)).flatten()
++}
++
++/// # Safety
++/// Same contract as dealloc. Only success consumes the block.
++#[doc(hidden)]
++#[inline(always)]
++pub unsafe fn put_cached(p: *mut u8, layout: Layout) -> bool {
++    try_local(|l| unsafe { l.put_cached(recover(p), layout) }).unwrap_or(false)
++}
+--- a/crates/bomalloc-ffi/src/lib.rs
++++ b/crates/bomalloc-ffi/src/lib.rs
+@@ -84 +84,11 @@
+-    allocate(size, ALIGN, false)
++    let prefix = Prefix { size, align: ALIGN };
++    let Some(layout) = prefix.layout() else { return null_mut() };
++    if let Some(raw) = bomalloc::take_cached(layout) {
++        return unsafe { prefix.finish(raw.as_ptr()) };
++    }
++    slow_alloc(layout, prefix)
++}
++
++#[inline(never)]
++fn slow_alloc(layout: Layout, prefix: Prefix) -> *mut c_void {
++    unsafe { prefix.finish(Heap.alloc(layout)) }
+@@ -132 +142,11 @@
+-        Heap.dealloc(raw, prefix.original_layout());
++        let layout = prefix.original_layout();
++        if !bomalloc::put_cached(raw, layout) {
++            slow_free(raw, layout);
++        }
++    }
++}
++
++#[inline(never)]
++unsafe fn slow_free(raw: *mut u8, layout: Layout) {
++    unsafe {
++        Heap.dealloc(raw, layout);

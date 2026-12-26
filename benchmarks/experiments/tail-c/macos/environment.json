@@ -1,0 +1,46 @@
+{
+  "os": "Darwin",
+  "machine": "arm64",
+  "cpu_count": 12,
+  "rustc": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)",
+  "binaries": {
+    "bin/base/app-bo": "5ad1a023306511a96a872994b7eafb1e5b204185056eeac2aa5dc6db78d79bca",
+    "bin/base/bomalloc-compare": "f97de0d413f981a264d23ae92716358c8dd134f4536dc4de3dcd647f9d490762",
+    "bin/base/c-api": "41855a692be33fc5c083d0fd3905cf1264bd19bac816976d0fe32894e5bb7e82",
+    "bin/base/client": "7eb556f5bd8a0addac3d8a4e3be56638443d64dfeacc863e7e05218e0759df72",
+    "bin/base/libbomalloc_ffi.dylib": "4c334ef61e095db905f4eb1e019aef1ad74e02a39ae11e71ddc12801de062a59",
+    "bin/base/phases": "695efd99bfdba55196f4d20e2615a21195f7812cef9004e3df4941468976a682",
+    "bin/base/refill": "38d1f382054d51bf63a75ec65cd6e0538cb5913dc164a9d5e2bb5454ac1125af",
+    "bin/base-lto/client": "1f6a8058908015c68759098f162b721b2f57aa3185b38f7090987c56173dba34",
+    "bin/base-lto/libbomalloc_ffi.dylib": "0f13eff04baa3e22a915a795bcfb2c843f796f478f50c92b1533afcb3c84f531",
+    "bin/both/c-api": "cf2fd0a234b7f9b5f06ff400f1e6616ed46d2ba885df0f153a9c14d1a1942769",
+    "bin/mid/app-bo": "b310aaaeb98e08fcd46c2ba297980a1cde78c19a240b037c8c704cb489b1639d",
+    "bin/mid/bomalloc-compare": "b93c98e870397565377d4abd378b6914f5bcdb7ab59d81c12b5ef6b710525a54",
+    "bin/mid/phases": "9341b6b985b281d30475a62e187ce550eee4d8cecd4343ad8adac341dd13ebdf",
+    "bin/mid/refill": "5ed349ad0d4f7b51dc15c366e5c16818894dfc63cb279ff4fbde2d92c3e57ea5",
+    "bin/ordinary/c-api": "fc58a9ce6fc4a503ede2f365b49ebca302c614e33f37c7a8f81dd71a6bb3c873",
+    "bin/ordinary/client": "53e4ee32bca9e3196907d1347711f6fb6c90efaca37e9f090c139ce77316c6c1",
+    "bin/ordinary/libbomalloc_ffi.dylib": "2a3dfa6f881df6e336d355f282a7a60f132eca8467d4146f456b483640c43c4a",
+    "bin/ordinary-lto/client": "2867318cc3c2f8a2dd5f77bb10503d036a9e2f23e090f511e20a80370b974635",
+    "bin/ordinary-lto/libbomalloc_ffi.dylib": "36d14fd1f9fe78d36477f2f5df149c6e5efdf1ce577e0702235550f31ce7f7c5",
+    "bin/reserve/app-bo": "39735a50a11662ffad1bdfddf9112356b17565af2b1945a17035e1e8058289bb",
+    "bin/reserve/bomalloc-compare": "8fff6a2680bbae5523944f1b63e56764279886df0b87790ea6089ec173db688a",
+    "bin/reserve/c-api": "e5e923ff631f75b7c8caaf0f4612e733bf0835e04eece0feff30d645e7bc7c5e",
+    "bin/reserve/phases": "48a2318be1ee76249e99dc855e53c9b36deedd373e44b36c82784994101090b2",
+    "bin/reserve/refill": "b71adbc25701766d31c89b841c9cd3d88f46469d5ec7238aa26ec32c830605d0"
+  },
+  "samples_jsonl_sha256": "024dd124eb4cdf6b7de89b6ba8e71c7eed17cf72d4438789268ae334a972d286",
+  "raw_csv_sha256": "f54fc2daba1908a633d09c6487a76bd2cdeaef4a8542cc28f604b00388dd8f33",
+  "rust_controls": {
+    "app-bo": {
+      "base": "ab98bb1291ab0f602cc863389fd916e865deced204841a96c1f9a006f52773ad",
+      "once": "ab98bb1291ab0f602cc863389fd916e865deced204841a96c1f9a006f52773ad"
+    },
+    "bomalloc-compare": {
+      "base": "f97de0d413f981a264d23ae92716358c8dd134f4536dc4de3dcd647f9d490762",
+      "once": "f97de0d413f981a264d23ae92716358c8dd134f4536dc4de3dcd647f9d490762"
+    }
+  },
+  "guard_csv_sha256": "259dea06c078a91d153d6fee4a468d149f0cf4bb6241513e4902271505e89717",
+  "events_csv_sha256": "761b7da82f1982d90f2e462e1366b15bac19d5de5962b4ecf02ced3ff2610527"
+}

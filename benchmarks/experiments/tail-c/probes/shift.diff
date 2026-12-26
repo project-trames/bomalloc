@@ -1,0 +1,10 @@
+--- a/crates/bomalloc-core/src/arena.rs
++++ b/crates/bomalloc-core/src/arena.rs
+@@ -353 +353 @@
+-const EXTRA: usize = 1600 * 1024 - crate::class::GUARANTEED_BYTES;
++const EXTRA: usize = 1984 * 1024 - crate::class::GUARANTEED_BYTES;
+--- a/crates/bomalloc-core/src/segment.rs
++++ b/crates/bomalloc-core/src/segment.rs
+@@ -212 +212 @@
+-    const TOTAL: usize = 2 * 1024 * 1024;
++    const TOTAL: usize = 1664 * 1024;

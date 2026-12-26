@@ -1,0 +1,18 @@
+--- a/crates/bomalloc-ffi/src/lib.rs
++++ b/crates/bomalloc-ffi/src/lib.rs
+@@ -131,2 +131,13 @@
+-        let raw = user.cast::<u8>().sub(prefix.align);
+-        Heap.dealloc(raw, prefix.original_layout());
++        if prefix.align == ALIGN {
++            Heap.dealloc(user.cast::<u8>().sub(ALIGN),
++                         Prefix { size: prefix.size, align: ALIGN }.original_layout());
++        } else {
++            free_aligned(user, prefix);
++        }
++    }
++}
++
++#[inline(never)]
++unsafe fn free_aligned(user: *mut c_void, prefix: Prefix) {
++    unsafe {
++        Heap.dealloc(user.cast::<u8>().sub(prefix.align), prefix.original_layout());

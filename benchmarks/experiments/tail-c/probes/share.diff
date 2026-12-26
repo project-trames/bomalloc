@@ -1,0 +1,5 @@
+--- a/crates/bomalloc-core/src/class.rs
++++ b/crates/bomalloc-core/src/class.rs
+@@ -51 +51 @@
+-pub(crate) const GUARANTEED_LIMIT: usize = 16 * PAGE_SIZE;
++pub(crate) const GUARANTEED_LIMIT: usize = 4 * PAGE_SIZE;

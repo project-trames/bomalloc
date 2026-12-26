@@ -1,0 +1,11 @@
+--- a/benchmarks/src/measure.rs
++++ b/benchmarks/src/measure.rs
+@@ -38,0 +39 @@
++    eprintln!("{} {} {}", latency.len(), latency.iter().filter(|&&t| t>=250).count(), latency.iter().filter(|&&t| t>=500).count());
+--- a/benchmarks/src/work.rs
++++ b/benchmarks/src/work.rs
+@@ -54,0 +55 @@
++    let phase: usize = std::env::var("PHASE").unwrap().parse().unwrap();
+@@ -64 +65 @@
+-        let timed = sample && i.is_multiple_of(32);
++        let timed = sample && i >= 16384 && (i & 31) == phase;

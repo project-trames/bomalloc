@@ -1,0 +1,41 @@
+--- a/benchmarks/src/bin/refill.rs
++++ b/benchmarks/src/bin/refill.rs
+@@ -37 +37,2 @@
+-    for _ in 0..operations {
++    let mut stats = std::collections::BTreeMap::<usize, [usize; 4]>::new();
++    for i in 0..operations {
+@@ -47,0 +49,10 @@
++        let reused = inspect::reset()[6];
++        if i >= 16384 {
++            let sample = stats.entry(size).or_default();
++            sample[0] += 1;
++            sample[1] += if size < 8192 {1 - reused} else {searched};
++            sample[2] += searched;
++            sample[3] += inspect::reset_page_returns();
++        } else {
++            inspect::reset_page_returns();
++        }
+@@ -66,22 +77 @@
+-    let page_returns = inspect::reset_page_returns();
+-    let sweeps = inspect::reset()[7];
+-    let (capacity, cached) = local.inspect_bins(|_| {});
+-    for (p, l) in slots.into_iter().flatten() {
+-        // SAFETY: each survivor is returned exactly once.
+-        unsafe { local.deallocate(p, l) };
+-    }
+-    let (idle_capacity, idle_cached) = local.inspect_bins(|_| {});
+-    let reserved = arena.reserved();
+-    let idle = resident::snapshot();
+-    local.flush();
+-    arena.collect();
+-    assert_eq!(arena.reserved(), 0);
+-    let trimmed = resident::snapshot();
+-    println!(
+-        "{}",
+-        json!({ "operations":operations, "checksum":checksum, "requests":requests,
+-        "refills":refills, "small_searches":small_searches, "page_returns":page_returns,
+-        "before":before, "idle":idle, "trimmed":trimmed,
+-        "sweeps":sweeps, "capacity":capacity, "cached":cached,
+-        "idle_capacity":idle_capacity, "idle_cached":idle_cached, "reserved":reserved })
+-    );
++    println!("{}",json!([checksum,stats]));

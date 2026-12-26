@@ -1,0 +1,27 @@
+use bomalloc::{Arena, OsSource};
+use bomalloc_core::inspect;
+use std::alloc::Layout;
+
+fn main() {
+    let arena = Arena::new(OsSource, usize::MAX);
+    let mut local = arena.local_buffered().with_page_reserve();
+    for pages in (17..=32).rev() {
+        let layout = Layout::from_size_align(pages * 4096, 16).unwrap();
+        let p = local.try_alloc(layout).unwrap();
+        unsafe { local.deallocate(p, layout) };
+    }
+    inspect::reset_search();
+    inspect::reset_page_returns();
+    let layout = Layout::from_size_align(65536, 16).unwrap();
+    for _ in 0..4096 {
+        let p = local.try_alloc(layout).unwrap();
+        unsafe { p.as_ptr().write_volatile(5) };
+        unsafe { local.deallocate(p, layout) };
+    }
+    let searches = inspect::reset_search()[0];
+    let direct = inspect::reset_page_returns();
+    local.flush();
+    arena.collect();
+    assert_eq!(arena.reserved(), 0);
+    println!("{searches},{direct}");
+}

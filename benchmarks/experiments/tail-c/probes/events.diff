@@ -1,0 +1,59 @@
+--- a/crates/bomalloc-core/src/arena.rs
++++ b/crates/bomalloc-core/src/arena.rs
+@@ -499,0 +500,2 @@
++        unsafe extern "C" { fn bo_probe_event(flag: u64); }
++        unsafe { bo_probe_event(if layout.size() > crate::class::MAX_SMALL { 1 } else { 4 }); }
+@@ -574,0 +577,2 @@
++        unsafe extern "C" { fn bo_probe_event(flag: u64); }
++        unsafe { bo_probe_event(16); }
+@@ -671 +675,2 @@
+-            // Try the shard that just gained space on the next miss.
++            unsafe extern "C" { fn bo_probe_event(flag: u64); }
++            unsafe { bo_probe_event(2); }
+@@ -738 +743,2 @@
+-        // SAFETY: this exact bin just rejected the original block.
++        unsafe extern "C" { fn bo_probe_event(flag: u64); }
++        unsafe { bo_probe_event(if index < CLASSES { 8 } else { 32 }); }
+--- a/benchmarks/src/work.rs
++++ b/benchmarks/src/work.rs
+@@ -54,0 +55,2 @@
++    let phase = std::env::var("PHASE").unwrap().parse::<usize>().unwrap();
++    let short = std::env::var_os("SHORT").is_some();
+@@ -64 +66,2 @@
+-        let timed = sample && i.is_multiple_of(32);
++        let timed = sample && (i & 31) == phase;
++        if timed { bomalloc::EVENT.with(|e| e.set(0)); }
+@@ -69,0 +73 @@
++        let early = if short { start.map(|t| t.elapsed()) } else { None };
+@@ -73 +77,3 @@
+-            latency.push(start.elapsed().as_nanos() as u64);
++            let elapsed = early.unwrap_or_else(|| start.elapsed()).as_nanos() as u64;
++            let tags = bomalloc::EVENT.with(|e| e.get()) | (u64::from(i < 16384) << 6);
++            latency.push((elapsed << 7) | tags);
+--- a/benchmarks/src/measure.rs
++++ b/benchmarks/src/measure.rs
+@@ -27,0 +28,12 @@
++    let mut counts = [[0u64; 4]; 128];
++    for v in &mut sample.latency {
++        let row = &mut counts[(*v & 127) as usize];
++        *v >>= 7;
++        row[0] += 1;
++        row[1] += u64::from(*v >= 250);
++        row[2] += u64::from(*v >= 500);
++        row[3] += u64::from(*v >= 1000);
++    }
++    for (i, row) in counts.iter().enumerate() {
++        if row[0] > 0 { eprintln!("{} {} {} {} {}",i,row[0],row[1],row[2],row[3]); }
++    }
+--- a/crates/bomalloc/src/lib.rs
++++ b/crates/bomalloc/src/lib.rs
+@@ -219,0 +220,9 @@
++
++thread_local! {
++    #[doc(hidden)]
++    pub static EVENT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
++}
++#[unsafe(no_mangle)]
++extern "C" fn bo_probe_event(flag: u64) {
++    EVENT.with(|cell| cell.set(cell.get() | flag));
++}

@@ -1,0 +1,22 @@
+--- a/crates/bomalloc-core/src/segment.rs
++++ b/crates/bomalloc-core/src/segment.rs
+@@ -221,5 +221,9 @@
+-        if bytes <= crate::class::MAX_SMALL
+-            || next * bytes > Self::PER_BIN
+-            || self.used as usize + bytes > Self::TOTAL
+-            || self.drained & Self::bit(bytes) == 0
+-        {
++        if self.used as usize + bytes > Self::TOTAL {
++            return false;
++        }
++        if bytes <= crate::class::MAX_SMALL {
++            // Share only after page reuse. Preserve the ordinary-list limits.
++            if self.drained == 0 || next > BASE_DEPTH || next * bytes > OTHER_LIMIT {
++                return false;
++            }
++        } else if next * bytes > Self::PER_BIN || self.drained & Self::bit(bytes) == 0 {
+--- a/benchmarks/src/work.rs
++++ b/benchmarks/src/work.rs
+@@ -113 +113 @@
+-            return mixed(a, 131_072 * scale, 123456 + worker * 2, name);
++            return mixed(a, 131_072 * scale, 123456 + (worker + 4) * 2, name);

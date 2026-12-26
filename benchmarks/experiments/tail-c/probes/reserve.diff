@@ -1,0 +1,7 @@
+--- a/crates/bomalloc-core/src/segment.rs
++++ b/crates/bomalloc-core/src/segment.rs
+@@ -212,2 +212,2 @@
+-    const TOTAL: usize = 2 * 1024 * 1024;
+-    const PER_BIN: usize = 1536 * 1024;
++    const TOTAL: usize = 3 * 1024 * 1024;
++    const PER_BIN: usize = 2 * 1024 * 1024;

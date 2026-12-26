@@ -1,0 +1,63 @@
+// Copy to benchmarks/src/bin in the experiment tree only.
+#[allow(dead_code)]
+#[path = "../ops.rs"]
+mod ops;
+#[allow(dead_code)]
+#[path = "../work.rs"]
+mod work;
+#[path = "../resident.rs"]
+mod resident;
+
+use bomalloc::BoGlobalAllocator as Heap;
+use ops::Block;
+use std::sync::Barrier;
+
+fn main() {
+    let dense = std::env::args().nth(1).unwrap() == "dense";
+    let gate = Barrier::new(17);
+    std::thread::scope(|s| {
+        for worker in 0..16 {
+            let gate = &gate;
+            s.spawn(move || {
+                let mut state = (123456 + worker * 2) | 1;
+                let mut slots: [Option<Block>; 1024] = std::array::from_fn(|_| None);
+                gate.wait();
+                gate.wait();
+                for _ in 0..524_288 {
+                    let (index, size) = work::mixed_request(&mut state, "mixed");
+                    if let Some(old) = slots[index].take() {
+                        old.free(Heap);
+                    }
+                    let b = Block::new(Heap, size, 16);
+                    if dense {
+                        b.touch_pages();
+                    }
+                    b.touch();
+                    slots[index] = Some(b);
+                }
+                for old in slots.into_iter().flatten() {
+                    old.free(Heap);
+                }
+                gate.wait();
+                gate.wait();
+                Heap.flush();
+                gate.wait();
+                gate.wait();
+            });
+        }
+        gate.wait();
+        let before = resident::snapshot();
+        gate.wait();
+        gate.wait();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let idle = resident::snapshot();
+        let reserved = Heap.reserved();
+        gate.wait();
+        gate.wait();
+        Heap.collect();
+        let trimmed = resident::snapshot();
+        assert_eq!(Heap.reserved(), 0);
+        gate.wait();
+        println!("{}", serde_json::json!({"before":before, "idle":idle, "reserved":reserved, "trimmed":trimmed}));
+    });
+}

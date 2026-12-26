@@ -1,0 +1,21 @@
+--- a/crates/bomalloc/src/lib.rs
++++ b/crates/bomalloc/src/lib.rs
+@@ -219,0 +220,11 @@
++
++impl BoGlobalAllocator {
++    /// # Safety
++    /// The caller validated a nonzero layout with alignment 16.
++    #[doc(hidden)]
++    #[inline(always)]
++    pub unsafe fn alloc16(&self, size: usize) -> *mut u8 {
++        let layout = || unsafe { Layout::from_size_align_unchecked(size, 16) };
++        try_local(|l| raw(l.try_alloc(layout()))).unwrap_or_else(|| fallback_alloc(layout()))
++    }
++}
+--- a/crates/bomalloc-ffi/src/lib.rs
++++ b/crates/bomalloc-ffi/src/lib.rs
+@@ -84 +84,3 @@
+-    allocate(size, ALIGN, false)
++    let prefix = Prefix { size, align: ALIGN };
++    let Some(layout) = prefix.layout() else { return null_mut() };
++    unsafe { prefix.finish(Heap.alloc16(layout.size())) }
