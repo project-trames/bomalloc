@@ -22,8 +22,10 @@
 
 ## Building Native Libraries
 
+From the repository checkout, use the packaging alias to build the `cdylib` and `staticlib` with `panic = "abort"`. A Rust panic terminates the host process. The override applies only to this command and its dependencies. Plain `cargo build --release` and downstream Rust projects keep their own profile settings.
+
 ```sh
-cargo build --release -p bomalloc-ffi
+cargo build-ffi
 ```
 
 Prebuilt native libraries and [`bomalloc.h`](https://github.com/project-trames/bomalloc/blob/main/include/bomalloc.h) are also packaged via GitHub Actions in the [main repository](https://github.com/project-trames/bomalloc).

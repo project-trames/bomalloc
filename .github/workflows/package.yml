@@ -31,7 +31,7 @@ jobs:
             export PATH="/c/msys64/mingw64/bin:$PATH"
           fi
           rustup target add "$TARGET"
-          cargo build --release --locked -p bomalloc-ffi --target "$TARGET"
+          cargo build-ffi --locked --target "$TARGET"
           dir="target/$TARGET/release"
           python -B checks/dynamic.py "$dir/${{ matrix.shared }}"
           if [[ "$RUNNER_OS" != Windows ]]; then

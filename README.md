@@ -96,8 +96,10 @@ Supply a [`SegmentSource`](crates/bomalloc-core/src/arena.rs) for 2 MiB-aligned 
 
 ### C ABI (`bomalloc-ffi`)
 
+Use the repository alias below to package the shared and static libraries with `panic = "abort"`. Ordinary Cargo builds keep their existing panic strategy.
+
 ```sh
-cargo build --release -p bomalloc-ffi
+cargo build-ffi
 checks/abi.sh   # C ABI integration test on macOS or Linux
 ```
 
