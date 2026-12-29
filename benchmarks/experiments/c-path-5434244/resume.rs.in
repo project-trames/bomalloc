@@ -1,0 +1,43 @@
+// Only a miss needs to keep a mutable guard across a call into the backend.
+// After dropping the first guard, no other code can run before reborrowing.
+#[inline(never)]
+fn refill(cell: &ThreadCache, layout: Layout) -> *mut u8 {
+    raw(cell.borrow_mut().c_refill(layout))
+}
+
+#[inline(never)]
+unsafe fn spill(cell: &ThreadCache, p: NonNull<u8>, layout: Layout, index: Option<usize>) {
+    unsafe { cell.borrow_mut().c_spill(p, layout, index) }
+}
+
+#[doc(hidden)]
+#[inline(always)]
+pub fn resume_alloc(layout: Layout) -> *mut u8 {
+    cache::with(|cell| {
+        let mut local = cell.try_borrow_mut().ok()?;
+        if let Some(block) = local.c_hit(layout) {
+            return Some(block.as_ptr());
+        }
+        drop(local);
+        Some(refill(cell, layout))
+    })
+    .flatten()
+    .unwrap_or_else(|| fallback_alloc(layout))
+}
+
+#[doc(hidden)]
+#[inline(always)]
+pub unsafe fn resume_free(ptr: *mut u8, layout: Layout) {
+    let done = cache::with(|cell| {
+        let mut local = cell.try_borrow_mut().ok()?;
+        let p = unsafe { recover(ptr) };
+        if let Err(index) = unsafe { local.c_return(p, layout) } {
+            drop(local);
+            unsafe { spill(cell, p, layout, index) };
+        }
+        Some(())
+    });
+    if done.flatten().is_none() {
+        unsafe { fallback_free(ptr, layout) };
+    }
+}

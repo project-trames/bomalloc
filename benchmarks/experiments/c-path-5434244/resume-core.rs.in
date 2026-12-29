@@ -1,0 +1,35 @@
+impl<S: SegmentSource> BufferedLocal<'_, S> {
+    #[doc(hidden)]
+    #[inline(always)]
+    pub fn c_hit(&mut self, layout: Layout) -> Option<NonNull<u8>> {
+        let i = bin(layout)?;
+        self.bins[i].take(STRIDES[i], self.locality, &mut self.budget)
+    }
+
+    #[doc(hidden)]
+    #[inline(always)]
+    pub fn c_refill(&mut self, layout: Layout) -> Option<NonNull<u8>> {
+        self.unbuffered(layout, route(layout))
+    }
+
+    #[doc(hidden)]
+    #[inline(always)]
+    pub unsafe fn c_return(&mut self, p: NonNull<u8>, layout: Layout) -> Result<(), Option<usize>> {
+        let i = bin(layout);
+        if i.is_some_and(|i| unsafe { self.bins[i].put(p.as_ptr()) }) {
+            Ok(())
+        } else {
+            Err(i)
+        }
+    }
+
+    #[doc(hidden)]
+    #[inline(always)]
+    pub unsafe fn c_spill(&mut self, p: NonNull<u8>, layout: Layout, i: Option<usize>) {
+        if let Some(i) = i {
+            unsafe { self.return_full(p, layout, i) }
+        } else {
+            unsafe { self.return_non_small(p, layout) }
+        }
+    }
+}
