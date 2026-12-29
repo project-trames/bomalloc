@@ -141,8 +141,24 @@ def read(out, verify_source=False):
         raise ValueError("extra samples")
     if "layout" in groups:
         for case in GROUPS["layout"][1]:
-            if diagnostics["layout", case, "prefix"]["sizes"] != diagnostics["layout", case, "abi"]["sizes"]:
-                raise ValueError(f"prefix and ABI paths differ for {case}")
+            abi = diagnostics["layout", case, "abi"]
+            prefix = diagnostics["layout", case, "prefix"]["sizes"]
+            if "buffered_limit" not in abi:  # Historical all-prefix runs.
+                if prefix != abi["sizes"]:
+                    raise ValueError(f"prefix and ABI paths differ for {case}")
+                continue
+            raw = diagnostics["layout", case, "raw"]["sizes"]
+            # Moves depend on retained capacity. Check the complete logical
+            # traffic and fresh allocation classes independently of moves.
+            fields = ("n", "allocs", "resizes", "queries", "frees")
+            if not len(raw) == len(prefix) == len(abi["sizes"]):
+                raise ValueError(f"layout length sets differ for {case}")
+            for r, p, a in zip(raw, prefix, abi["sizes"]):
+                if any(not r[k] == p[k] == a[k] for k in fields):
+                    raise ValueError(f"layout traffic differs for {case}")
+                expected = r if a["n"] <= abi["buffered_limit"] else p
+                if any(a[k] != expected[k] for k in ("stride", "pages")):
+                    raise ValueError(f"ABI storage class differs for {case}")
     return meta, diagnostics, timings
 
 
@@ -154,7 +170,9 @@ def validate(row):
             raise ValueError("missing trace signature")
         if row["counts"]:
             sizes = row["sizes"]
-            if not sizes or any(s["stride"] < s["n"] + (0 if mode == "raw" else 16) for s in sizes):
+            def extra(n):
+                return 0 if mode == "raw" or (mode == "abi" and n <= row.get("buffered_limit", 0)) else 16
+            if not sizes or any(s["stride"] < s["n"] + extra(s["n"]) for s in sizes):
                 raise ValueError("invalid storage classification")
             if sum(s["allocs"] - s["frees"] for s in sizes) != 0:
                 raise ValueError("allocation imbalance")

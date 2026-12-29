@@ -1,5 +1,5 @@
 //! Capture one SQLite workload outside the replay timer. The callbacks use
-//! the real bo_* family, including its exact requested-size semantics.
+//! the real bo_* family, including its usable-capacity queries.
 use super::Op;
 use bomalloc_ffi as bo;
 use std::cell::RefCell;

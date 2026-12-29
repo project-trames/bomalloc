@@ -168,8 +168,9 @@ allocator. These are generated inputs, independent of Trames.
 [The native driver](src/bin/c-api.rs) calls bo_*, mi_*, the prefixed
 jemalloc functions and the system malloc family. The extended run also
 calls sn_* and rp* functions. All implementations use the same
-function-pointer adapters. C allocation timings include the private
-prefix used by bomalloc. These tests do not interpose on the host libc.
+function-pointer adapters. These workloads use the C heap's public
+allocation and capacity APIs. Buffered bo_* requests use segment metadata.
+These tests do not interpose on the host libc.
 
 | Case | Unit | Work |
 | --- | --- | --- |

@@ -25,16 +25,18 @@ same revision and machine for paired experiments.
 Three replays use 16-byte alignment. The first passes the requested length
 to the Rust global allocator. The second reserves 16 extra bytes and
 offsets the returned pointer without storing metadata. The last calls the
-real `bo_*` functions through opaque function pointers. The final step
-includes both metadata traffic and external calls. It cannot assign a
-separate cost to either one.
+real `bo_*` functions through opaque function pointers. The C heap uses
+segment metadata through 128 KiB and a prefix beyond that limit for
+these 16-byte-aligned requests. The comparison includes both differences
+in heap layout and the call boundary.
 
 The mixed case uses the C comparison's eight sizes, seed and 1,024 live
 slots. It repeats a precomputed 262,144-step trace per scale unit, keeping
 the window alive across repeats. Each replacement allocates before freeing
 the old object, writes both ends and reads the leading marker upon release.
 Other replacement tests change the sizes only. The query case times size
-lookups on a prebuilt window. The resize unit is one complete chain from
+lookups on a prebuilt window. It checks that capacity covers the
+request and hashes the logical length so all three traces agree. The resize unit is one complete chain from
 64 to 97, 256, 1,024, 4,096, 16,384 and 128 bytes with a marker check at
 each step. These traces exclude generation, and their absolute times
 should be compared within this experiment.
@@ -50,11 +52,14 @@ the SQL checksum and an address-independent sequence signature within
 a platform.
 
 The diagnostic record groups counts by requested length. The stride is
-the size class or whole logical page capacity including any prefix and
-padding. For direct mappings it excludes source-specific padding. A resize
-counts at the destination length. Copy counts use the smaller original
-and new lengths on moved blocks, with the 16-byte prefix included in
-`copied` and excluded in `payload_copied`.
+fresh allocation class or logical page capacity including any prefix
+and padding. Resizing may retain more capacity. Direct mapping sizes
+exclude source-specific padding. A resize counts at its destination
+length. Copy counts measure the minimum payload preserved on moves,
+using the smaller of the old and new logical lengths. Only the synthetic
+prefix path adds its 16-byte offset to `copied`. The C heap may copy
+additional slack. Older records without `buffered_limit` used prefixes
+for every C allocation and are checked against that model.
 
 ## Publication and ownership
 

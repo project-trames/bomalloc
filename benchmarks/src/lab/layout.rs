@@ -34,7 +34,7 @@ const EMPTY: Block = Block {
 };
 
 fn extra<const MODE: u8>() -> usize {
-    if MODE == RAW { 0 } else { ALIGN }
+    if MODE == PAD { ALIGN } else { 0 }
 }
 
 fn layout<const MODE: u8>(n: usize) -> Layout {
@@ -134,12 +134,21 @@ impl Stats {
     fn finish<const MODE: u8>(self, row: &mut Value) {
         let mut sizes = Vec::new();
         for (n, [allocs, resizes, queries, frees, moves, copied]) in self.lengths {
-            let (stride, pages) = bomalloc_core::inspect::storage(layout::<MODE>(n));
+            // Classify a fresh allocation. A resized block can retain slack.
+            let storage = if MODE == ABI && n > bomalloc_core::ffi::LIMIT {
+                Layout::from_size_align(n + ALIGN, bomalloc_core::ffi::PAGE).unwrap()
+            } else {
+                layout::<MODE>(n)
+            };
+            let (stride, pages) = bomalloc_core::inspect::storage(storage);
             sizes.push(
                 json!({"n":n, "stride":stride, "pages":pages, "allocs":allocs,
                 "resizes":resizes, "queries":queries, "frees":frees, "moves":moves,
                 "copied":copied, "payload_copied":copied - extra::<MODE>() * moves}),
             );
+        }
+        if MODE == ABI {
+            row["buffered_limit"] = json!(bomalloc_core::ffi::LIMIT);
         }
         row["sizes"] = json!(sizes);
     }
@@ -235,10 +244,12 @@ fn replay<const MODE: u8>(case: &str, scale: usize) -> Value {
                 Op::Size(i) => {
                     let b = live[i as usize];
                     assert!(!b.p.is_null());
-                    let length = driver.query(b);
-                    assert_eq!(length, b.n);
-                    stats.add(length, 2, 1);
-                    checksum += length as u64;
+                    // Usable capacity may include class rounding or a retained
+                    // run. The trace and checksum describe logical lengths.
+                    let capacity = driver.query(b);
+                    assert!(capacity >= b.n);
+                    stats.add(b.n, 2, 1);
+                    checksum += b.n as u64;
                 }
                 Op::Free(i) => {
                     let old = std::mem::replace(&mut live[i as usize], EMPTY);
