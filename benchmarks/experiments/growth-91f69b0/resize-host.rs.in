@@ -1,0 +1,6 @@
+
+#[doc(hidden)]
+#[inline(always)]
+pub unsafe fn resize_key(p: *mut u8, k: u8, new: Layout) -> *mut u8 {
+    raw(with_local(|l| unsafe { l.resize_key(recover(p), k, new) }))
+}

@@ -1,0 +1,32 @@
+
+// Reuse an observed live key. The physical extent is a whole class or run.
+// Only the cached domain (<=32 pages, <=page alignment) can reach this.
+impl<S: SegmentSource> BufferedLocal<'_, S> {
+    #[doc(hidden)]
+    #[inline]
+    pub unsafe fn resize_key(
+        &mut self, p: NonNull<u8>, key: u8, new: Layout
+    ) -> Option<NonNull<u8>> {
+        let from = key as usize;
+        let to = bin(new)?;
+        if from == to {
+            return Some(p);
+        }
+        let cap = STRIDES[from] as usize;
+        if from >= CLASSES && to >= CLASSES {
+            let a = cap / crate::PAGE_SIZE;
+            let b = STRIDES[to] as usize / crate::PAGE_SIZE;
+            if unsafe { self.resize_pages(p, a, b, Some(to)) } {
+                return Some(p);
+            }
+        }
+        let q = self.alloc_buffered(new, Some(to))?;
+        // All bytes of the old class belong to the C caller. Failure above
+        // leaves both the allocation and its metadata alone.
+        unsafe {
+            p.as_ptr().copy_to_nonoverlapping(q.as_ptr(), cap.min(new.size()));
+            self.release_key(p, key);
+        }
+        Some(q)
+    }
+}

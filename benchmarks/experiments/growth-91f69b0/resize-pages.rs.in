@@ -1,0 +1,24 @@
+    // All callers hold the original run. Publish metadata only on success.
+    // next is None for a run outside the buffered classes.
+    #[inline]
+    unsafe fn resize_pages(
+        &mut self, ptr: NonNull<u8>, a: usize, b: usize, next: Option<usize>
+    ) -> bool {
+        if a == b {
+            return true;
+        }
+        if b > a && !unsafe {
+            self.arena.directory.try_grow(ptr, a, b, self.locality, &self.arena.source)
+        } {
+            return false;
+        }
+        unsafe {
+            segment::resized(ptr, next);
+            if b < a {
+                segment::return_pages(
+                    &self.arena.directory, ptr.as_ptr().add(b * crate::PAGE_SIZE), a - b,
+                );
+            }
+        }
+        true
+    }

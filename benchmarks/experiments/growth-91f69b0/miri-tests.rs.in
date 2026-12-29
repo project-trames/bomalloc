@@ -1,0 +1,81 @@
+#[cfg(test)]
+#[test]
+fn c_growth_contract() {
+    unsafe {
+        for (n, cap) in [(0, 16), (63, 64), (4097, 4608), (4610, 8192)] {
+            let p = bo_malloc(n).cast::<u8>();
+            assert!(!p.is_null());
+            assert_eq!(bo_malloc_usable_size(p.cast()), cap);
+            p.write_bytes(0x2d, cap);
+            let q = bo_realloc(p.cast(), cap + 1).cast::<u8>();
+            assert!(!q.is_null());
+            assert_eq!(q.add(cap - 1).read(), 0x2d);
+            assert!(bo_realloc(q.cast(), usize::MAX).is_null());
+            assert_eq!(q.read(), 0x2d);
+            bo_free(q.cast());
+        }
+        bo_collect();
+        let p = bo_malloc(32768);
+        assert!(!p.is_null());
+        let q = bo_realloc(p, 8192);
+        assert_eq!(p, q);
+        assert_eq!(bo_malloc_usable_size(q), 8192);
+        let r = bo_realloc(q, 32768);
+        assert_eq!(q, r);
+        assert_eq!(bo_malloc_usable_size(r), 32768);
+        bo_free(r);
+        bo_collect();
+        let a = bo_malloc(8192);
+        let b = bo_malloc(8192);
+        assert!(!a.is_null() && !b.is_null());
+        b.cast::<u8>().add(8191).write(77);
+        let c = bo_realloc(b, 16384);
+        assert!(!c.is_null() && c != b);
+        assert_eq!(c.cast::<u8>().add(8191).read(), 77);
+        bo_free(a);
+        bo_free(c);
+        let mut v = null_mut();
+        for a in [64, 4096, 65536] {
+            assert_eq!(bo_posix_memalign(&mut v, a, 49), 0);
+            for size in [127, 10000, 32768, 8192, 63] {
+                v = bo_realloc(v, size);
+                assert!(!v.is_null());
+                assert_eq!(v.addr() % a, 0);
+                assert!(bo_malloc_usable_size(v) >= size);
+            }
+            bo_free(v);
+        }
+        let direct = bo_malloc(1048577);
+        assert!(!direct.is_null());
+        assert_eq!(bo_malloc_usable_size(direct), 1048577);
+        bo_free(direct);
+        bo_collect();
+        assert_eq!(bo_reserved_bytes(), 0);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn neighbors_with_distinct_alignments() {
+    unsafe {
+        let mut strong = null_mut();
+        assert_eq!(bo_posix_memalign(&mut strong, 4096, 4096), 0);
+        let ordinary = bo_malloc(4096);
+        assert!(!ordinary.is_null() && !strong.is_null());
+        assert_eq!(ordinary.addr() / 32768, strong.addr() / 32768);
+        ordinary.cast::<u8>().write(21);
+        strong.cast::<u8>().write(22);
+        let smaller = bo_realloc(ordinary, 128);
+        assert!(!smaller.is_null());
+        assert_eq!(smaller.cast::<u8>().read(), 21);
+        // Quantify collateral over-alignment of a *different* object.
+        assert_eq!(bo_malloc_usable_size(smaller), NEIGHBOR_CAPACITY);
+        let carried = bo_realloc(strong, 8193);
+        assert!(!carried.is_null() && carried.addr() % 4096 == 0);
+        assert_eq!(carried.cast::<u8>().read(), 22);
+        bo_free(smaller);
+        bo_free(carried);
+        bo_collect();
+        assert_eq!(bo_reserved_bytes(), 0);
+    }
+}
