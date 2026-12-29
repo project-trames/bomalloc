@@ -11,6 +11,8 @@ keywords = ["allocator", "global-allocator", "memory", "concurrent", "arena"]
 categories = ["memory-management", "concurrency"]
 
 [features]
+# Private adapter for bomalloc-ffi. Does not select the Rust heap policy.
+ffi = []
 default = ["linux-thp"]
 linux-thp = []
 

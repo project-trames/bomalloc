@@ -11,7 +11,7 @@ static void *collect_elsewhere(void *unused) {
 }
 
 static void *consume(void *p) {
-    assert(bo_malloc_usable_size(p) == 8193);
+    assert(bo_malloc_usable_size(p) >= 8193);
     bo_free(p);
     return NULL;
 }
@@ -27,13 +27,14 @@ static void resize_across_classes(void) {
         const size_t next = lengths[i];
         p = bo_realloc(p, next);
         assert(p && ((uintptr_t)p & 15) == 0);
-        assert(bo_malloc_usable_size(p) == next);
+        assert(bo_malloc_usable_size(p) >= next);
         for (size_t j = 0; j < old && j < next; ++j)
             assert(p[j] == (unsigned char)(i + j));
         for (size_t j = 0; j < next; ++j)
             p[j] = (unsigned char)(i + 1 + j);
+        size_t cap = bo_malloc_usable_size(p);
         assert(!bo_realloc(p, SIZE_MAX));
-        assert(bo_malloc_usable_size(p) == next);
+        assert(bo_malloc_usable_size(p) == cap);
         old = next;
     }
     bo_free(p);
@@ -51,7 +52,7 @@ static void *verify_batch(void *opaque) {
     for (size_t i = 0; i < COUNT; ++i) {
         unsigned char *p = blocks[i];
         size_t n = sizes[i];
-        assert(bo_malloc_usable_size(p) == n);
+        assert(bo_malloc_usable_size(p) >= n);
         if (n) assert(p[n - 1] == i);
         bo_free(p);
     }
@@ -64,16 +65,17 @@ static void transfer_batch(void) {
     for (size_t i = 0; i < COUNT; ++i) {
         size_t n = sizes[i];
         unsigned char *p = bo_calloc(1, n);
-        assert(p && ((uintptr_t)p & 15) == 0 && bo_malloc_usable_size(p) == n);
+        assert(p && ((uintptr_t)p & 15) == 0 && bo_malloc_usable_size(p) >= n);
         if (n) {
             assert(!p[n - 1]);
         }
         bo_free(p);
         p = bo_malloc(n);
-        assert(p && ((uintptr_t)p & 15) == 0 && bo_malloc_usable_size(p) == n);
+        assert(p && ((uintptr_t)p & 15) == 0 && bo_malloc_usable_size(p) >= n);
         if (n) p[n - 1] = (unsigned char)i;
+        size_t cap = bo_malloc_usable_size(p);
         assert(!bo_realloc(p, SIZE_MAX));
-        assert(bo_malloc_usable_size(p) == n);
+        assert(bo_malloc_usable_size(p) == cap);
         blocks[i] = p;
     }
     bo_thread_flush();
@@ -83,7 +85,7 @@ static void transfer_batch(void) {
 }
 
 // Populate a page list beyond its base limit and exit without flushing.
-// Include the C prefix in a 64 KiB run.
+// A slightly shorter request uses the complete 64 KiB run.
 static void *warm_and_exit(void *unused) {
     (void)unused;
     void *blocks[16];
@@ -118,6 +120,12 @@ int main(void) {
     bo_thread_set_locality(23);
     bo_free(NULL);
     assert(!bo_malloc_usable_size(NULL));
+    unsigned char *small = bo_malloc(25);
+    assert(small && bo_malloc_usable_size(small) == 32);
+    memset(small, 0xe1, 32);
+    small = bo_realloc(small, 33);
+    assert(small && small[31] == 0xe1);
+    bo_free(small);
     assert(!bo_malloc(SIZE_MAX));
     assert(!bo_calloc(SIZE_MAX, 2));
     assert(!bo_aligned_alloc(0, 0));

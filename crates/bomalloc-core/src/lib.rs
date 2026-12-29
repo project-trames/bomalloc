@@ -24,6 +24,10 @@ mod protocol;
 mod run;
 mod segment;
 mod slot;
+mod tags;
+
+#[doc(hidden)]
+pub use arena::ffi;
 
 pub use arena::{Advice, Arena, BufferedLocal, Local, SegmentSource};
 pub use cache::{CachedSource, RegionAdvisor};

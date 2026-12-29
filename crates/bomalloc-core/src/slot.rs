@@ -150,7 +150,7 @@ impl State {
     }
 
     #[inline]
-    pub fn take(&mut self, class: Class) -> *mut u8 {
+    pub fn take(&mut self, class: Class, tagged: bool) -> *mut u8 {
         debug_assert_eq!(self.class, class.index);
         let block = if !self.free.is_null() {
             let block = self.free;
@@ -168,6 +168,15 @@ impl State {
             self.fresh -= 1;
             // SAFETY: fresh counts only complete strides within the slice.
             self.bump = unsafe { block.add(class.stride) };
+            // Page + MIN identifies a prefixed C pointer. Skip that next
+            // start once, before a lease can be handed off. Bitmap positions
+            // stay physical. Every slice starts at page offset zero.
+            if tagged && self.fresh != 0 && self.bump.addr() % crate::PAGE_SIZE == crate::class::MIN
+            {
+                self.fresh -= 1;
+                // SAFETY: the skipped stride was still fresh.
+                self.bump = unsafe { self.bump.add(class.stride) };
+            }
             block
         } else {
             return null_mut();

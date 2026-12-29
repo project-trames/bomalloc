@@ -10,4 +10,6 @@ MIRIFLAGS="-Zmiri-strict-provenance -Zmiri-preemption-rate=0.05" \
 for model in '' '-Zmiri-tree-borrows'; do
     MIRIFLAGS="-Zmiri-preemption-rate=0.05 $model" \
         cargo miri test -p bomalloc --locked --test installed --test hosted --test reborrow
+    MIRIFLAGS="-Zmiri-preemption-rate=0.05 $model" \
+        cargo miri test -p bomalloc-ffi --locked --test contract --test pages --test isolation
 done

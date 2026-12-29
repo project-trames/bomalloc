@@ -18,6 +18,47 @@ Each pooled segment is **2 MiB-aligned** and **2 MiB long**. Slice 0 stores segm
 - Logical pages carry no implicit guarantee of physical contiguity or OS-level discard.
 - Arena limits count all bytes requested from the `SegmentSource`, including idle pooled segments. Direct allocations must be freed explicitly, and all pointer lifetimes end no later than arena drop.
 
+## C allocation ownership
+
+The C ABI uses the same lease, bin, and mapping implementations as the
+Rust global allocator. Each instance has a distinct static arena, source,
+and TLS key. The C policy is a compile-time property of its source and
+applies during reentrant calls and TLS teardown as well. Sharing a free
+list across the two instances would violate the address rule below.
+
+The C heap rounds a zero-size request up to one byte. Requests up to
+128 KiB with alignment up to 4 KiB own a whole bin stride. Capacity may
+exceed the requested length. C segments use the last 576 bytes of slice
+zero for 512 page tags and 64 alignment hints. The Rust header layout and
+Rust allocation addresses do not reserve any additional space.
+
+- A newly assigned small slice gets the same bin tag on all eight pages.
+  It skips fresh starts at page offset 16. Skipped starts retain physical
+  bitmap positions and never produce a return bit. A 16-byte slice yields
+  2,040 objects on the C heap and 2,048 on the Rust heap.
+- A buffered run has 2–32 pages. Its first tag identifies the capacity
+  and the second records the alignment. Successful in-place resizing
+  changes only the first tag. A blocked extension falls back to allocation
+  and copying without retrying the directory.
+- All alignments represented by a small class divide its stride. A slice
+  remembers the largest power-of-two alignment requested since assignment.
+  A neighbor can therefore cause stronger alignment on a later resize.
+  A reused page run can similarly retain a stronger hint. The caller's
+  original guarantee always survives.
+- Larger or more strongly aligned allocations use a private prefix.
+  Ordinary large payloads start at page offset 16. Over-aligned direct
+  mappings place the payload at an offset within the first slice of a
+  segment-sized address interval. Both cases are recognized before
+  dereferencing any segment metadata. An over-aligned pooled run carries
+  prefix tags on its pages, including interior payload starts.
+
+A live object pins its assignment. A new assignment writes the tags under
+the directory guard before exposing the pointer. The owner synchronizes
+handoff between threads. Tag loads and the shared alignment maximum use
+relaxed atomics and never borrow the lease consumer's mutable state.
+After moving a buffer, only the replacement pointer remains valid.
+See the [public contract](../crates/bomalloc-ffi/README.md#ownership-and-capacity).
+
 ## Local Caching Modes
 
 `bomalloc-core` provides three per-context handle configurations over a shared `Arena`:

@@ -55,7 +55,7 @@
 | :--- | :--- | :--- |
 | [`bomalloc-core`](crates/bomalloc-core) | `#![no_std]` | 2 MiB segment allocator, slice leases, Loom-verified atomic return protocol, 4 KiB page runs, `CachedSource`, `PageRun`, and exact-quota `Arena<S>`. |
 | [`bomalloc`](crates/bomalloc) | `std` (macOS, Linux, Windows) | `BoGlobalAllocator`, per-thread buffered locals, OS virtual-memory backends, adaptive Linux THP hints (`linux-thp`), and explicit `Arena<OsSource>`. |
-| [`bomalloc-ffi`](crates/bomalloc-ffi) | C ABI (`staticlib` / `cdylib`) | Prefixed v2 C allocation API ([`include/bomalloc.h`](include/bomalloc.h)) with private size/alignment prefixes and over-alignment support. |
+| [`bomalloc-ffi`](crates/bomalloc-ffi) | C ABI (`staticlib` / `cdylib`) | Named v2 C allocation API ([`include/bomalloc.h`](include/bomalloc.h)) with an independent heap, size classes and over-alignment support. |
 
 ---
 
@@ -103,7 +103,7 @@ cargo build-ffi
 checks/abi.sh   # C ABI integration test on macOS or Linux
 ```
 
-[`include/bomalloc.h`](include/bomalloc.h) defines the prefixed version 2 C API. Do not mix C API allocations with libc `free` or Rust `GlobalAlloc::dealloc`.
+[`include/bomalloc.h`](include/bomalloc.h) defines the version 2 C API. The C heap has its own arena, mapping cache and thread-local state, even if the application uses Rust's `BoGlobalAllocator`. Keep each pointer with its originating allocator instance. See [C ownership and capacity](crates/bomalloc-ffi/README.md#ownership-and-capacity) for the buffer contract.
 
 ---
 

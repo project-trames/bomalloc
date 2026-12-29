@@ -60,15 +60,15 @@ impl Lease {
     }
 
     #[inline(always)]
-    pub fn take(&mut self, class: Class) -> *mut u8 {
+    pub fn take<S: SegmentSource>(&mut self, class: Class) -> *mut u8 {
         // SAFETY: a lease pins the segment and is the unique consumer.
-        unsafe { (*self.0.as_ref().state()).take(class) }
+        unsafe { (*self.0.as_ref().state()).take(class, S::C_TAGS) }
     }
 
-    pub fn receive(&mut self, class: Class) -> *mut u8 {
+    pub fn receive<S: SegmentSource>(&mut self, class: Class) -> *mut u8 {
         // SAFETY: no borrow of the state survives across drain.
         unsafe { self.0.as_ref().drain() };
-        self.take(class)
+        self.take::<S>(class)
     }
 
     // SAFETY: block is an outstanding small allocation in this arena.
@@ -543,7 +543,7 @@ impl Visit {
         None
     }
 
-    pub fn lease(&mut self, class: Class) -> Option<Lease> {
+    pub fn lease<S: SegmentSource>(&mut self, class: Class) -> Option<Lease> {
         let existing = self.refresh(Some(class));
         // SAFETY: this visitor controls all unleased slices.
         let header = unsafe { self.base.as_ref() };
@@ -557,6 +557,9 @@ impl Visit {
                 // SAFETY: take_slice exclusively reserves a whole empty slice.
                 unsafe {
                     let start = self.base.as_ptr().cast::<u8>().add(idx * SLICE_SIZE);
+                    if S::C_TAGS {
+                        crate::tags::start_slice(start, class.index);
+                    }
                     (*header.slots[idx].state()).start(class, start);
                 }
                 idx

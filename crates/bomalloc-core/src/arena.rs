@@ -2,6 +2,8 @@ use core::alloc::Layout;
 use core::ptr::NonNull;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
+#[doc(hidden)]
+pub mod ffi;
 use crate::SEGMENT_SIZE;
 use crate::class::{BINS, CLASSES, Class, Route, STRIDES, bin, page_count, route};
 use crate::directory::Directory;
@@ -38,6 +40,11 @@ pub enum Advice {
 /// release on a different thread. A source must not unwind or recursively
 /// call the arena it backs.
 pub unsafe trait SegmentSource {
+    /// Reserved for the private C heap. All leases of an arena must agree
+    /// about address markers and the presence of unsized allocation tags.
+    #[doc(hidden)]
+    const C_TAGS: bool = false;
+
     /// Enable discard and reuse callbacks for fully idle slices.
     const ADVISE: bool = false;
 
@@ -245,6 +252,10 @@ impl<S: SegmentSource> Arena<S> {
         *hint = self.next_shard.fetch_add(1, Ordering::Relaxed) % crate::directory::SHARDS;
         // SAFETY: the source supplied an exclusive aligned segment.
         let mut new = unsafe { Visit::init(raw, tag, *hint, depth) };
+        if S::C_TAGS {
+            // SAFETY: the new segment is still exclusive.
+            unsafe { crate::tags::init(raw) };
+        }
         let result = request(&mut new);
         self.directory.push(*hint, new);
         result
@@ -513,7 +524,7 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
     #[inline(always)]
     fn take_small(&mut self, class: Class, layout: Layout) -> Option<NonNull<u8>> {
         if let Some(lease) = &mut self.hot[class.index] {
-            if let Some(block) = NonNull::new(lease.take(class)) {
+            if let Some(block) = NonNull::new(lease.take::<S>(class)) {
                 return Some(block);
             }
         }
@@ -525,7 +536,7 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
         let route = route(layout);
         if let Route::Small(class) = route {
             if let Some(lease) = &mut self.hot[class.index] {
-                if let Some(block) = NonNull::new(lease.receive(class)) {
+                if let Some(block) = NonNull::new(lease.receive::<S>(class)) {
                     return Some(block);
                 }
             }
@@ -567,7 +578,14 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
                 self.locality,
                 None,
                 page_bound(count, align),
-                |v| v.pages(count, align),
+                |v| {
+                    let p = v.pages(count, align)?;
+                    if S::C_TAGS {
+                        // SAFETY: the visitor just acquired this entire run.
+                        unsafe { crate::tags::start_run(p, count, align) };
+                    }
+                    Some(p)
+                },
             ),
             Route::Direct => self.arena.acquire(layout, None),
         }
@@ -579,9 +597,9 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
         let mut lease =
             self.arena
                 .pooled(&mut self.hint, self.locality, previous.as_ref(), 0, |v| {
-                    v.lease(class)
+                    v.lease::<S>(class)
                 })?;
-        let ptr = lease.take(class);
+        let ptr = lease.take::<S>(class);
         self.hot[class.index] = Some(lease);
         NonNull::new(ptr)
     }
@@ -618,27 +636,9 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
         let (from, to) = (route(old), route(new));
         match (from, to) {
             (Route::Small(a), Route::Small(b)) if a == b => return Some(ptr),
-            (Route::Pages { count: a, .. }, Route::Pages { count: b, .. }) if b <= a => {
-                if b < a {
-                    // SAFETY: release only the exclusive tail. The prefix
-                    // remains live and pins the same segment.
-                    unsafe {
-                        segment::return_pages(
-                            &self.arena.directory,
-                            ptr.as_ptr().add(b * crate::PAGE_SIZE),
-                            a - b,
-                        )
-                    };
-                }
-                return Some(ptr);
-            }
             (Route::Pages { count: a, .. }, Route::Pages { count: b, .. }) => {
-                // SAFETY: growth only appends pages to this live run.
-                if unsafe {
-                    self.arena
-                        .directory
-                        .try_grow(ptr, a, b, self.locality, &self.arena.source)
-                } {
+                // SAFETY: the caller exclusively owns this live run.
+                if unsafe { self.resize_pages(ptr, a, b) } {
                     return Some(ptr);
                 }
             }
@@ -662,6 +662,30 @@ impl<S: SegmentSource, const N: usize> Local<'_, S, N> {
             }
         }
         Some(replacement)
+    }
+
+    // SAFETY: ptr owns a live run of a pages and b is a valid run length.
+    #[inline]
+    unsafe fn resize_pages(&mut self, ptr: NonNull<u8>, a: usize, b: usize) -> bool {
+        if b > a {
+            // SAFETY: growth only appends pages to this live run.
+            return unsafe {
+                self.arena
+                    .directory
+                    .try_grow(ptr, a, b, self.locality, &self.arena.source)
+            };
+        }
+        if b < a {
+            // SAFETY: the retained prefix still pins the segment.
+            unsafe {
+                segment::return_pages(
+                    &self.arena.directory,
+                    ptr.as_ptr().add(b * crate::PAGE_SIZE),
+                    a - b,
+                );
+            }
+        }
+        true
     }
 
     #[inline(never)]

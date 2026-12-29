@@ -4,7 +4,7 @@
 use super::{Advice, CachedSource, Layout, NonNull, OsSource, SegmentSource, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
-pub(super) struct Host {
+pub(super) struct Host<const TAGGED: bool> {
     inner: CachedSource<OsSource, 8>,
     seen_return: AtomicBool,
     spare: AtomicPtr<usize>,
@@ -23,7 +23,7 @@ fn backing(capacity: usize) -> Layout {
     unsafe { Layout::from_size_align_unchecked(capacity + PREFIX, PREFIX) }
 }
 
-impl Host {
+impl<const TAGGED: bool> Host<TAGGED> {
     pub(super) const fn new() -> Self {
         let inner = CachedSource::with_idle_limit(OsSource, 1);
         // SAFETY: the Linux callback only queries resident pages and
@@ -87,7 +87,8 @@ impl Host {
 // SAFETY: the inner source owns every backing allocation. The extra prefix
 // applies only to entire, independent huge mappings. The cache can only
 // reissue a mapping after the last access by the returning context.
-unsafe impl SegmentSource for &Host {
+unsafe impl<const TAGGED: bool> SegmentSource for &Host<TAGGED> {
+    const C_TAGS: bool = TAGGED;
     const ADVISE: bool = true;
 
     // Force an ordinary mapping after every seven hints. An earlier
@@ -150,7 +151,7 @@ unsafe impl SegmentSource for &Host {
     }
 }
 
-impl Drop for Host {
+impl<const TAGGED: bool> Drop for Host<TAGGED> {
     fn drop(&mut self) {
         self.drain();
     }

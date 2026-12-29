@@ -45,7 +45,7 @@ const TABLE: [Class; MAX_SMALL / MIN] = {
     classes
 };
 
-const MAX_PAGES: usize = 32;
+pub(crate) const MAX_PAGES: usize = 32;
 // The page reserve records drained run lengths in one bit per page count.
 const _: () = assert!(MAX_PAGES <= u32::BITS as usize);
 pub(crate) const GUARANTEED_LIMIT: usize = 16 * PAGE_SIZE;
