@@ -1,0 +1,24 @@
+
+#[cfg(test)]
+#[test]
+fn resize_then_reuse_as_c() {
+    unsafe {
+        let big = Layout::from_size_align(5*4096, 16).unwrap();
+        let little = Layout::from_size_align(2*4096, 16).unwrap();
+        let warm = Heap.alloc(little);
+        let raw = Heap.alloc(big);
+        assert!(!warm.is_null() && !raw.is_null());
+        let shrunk = Heap.realloc(raw, big, little.size());
+        assert_eq!(shrunk, raw);
+        Heap.dealloc(shrunk, little);
+        let c = bo_malloc(little.size());
+        assert_eq!(c, shrunk.cast());
+        let reported = bo_malloc_usable_size(c);
+        // Use the known real allocation layout for cleanup. Never return
+        // an outdated key to the heap, even in the negative control.
+        Heap.dealloc(c.cast(), little);
+        Heap.dealloc(warm, little);
+        Heap.collect();
+        assert_eq!(reported, little.size());
+    }
+}

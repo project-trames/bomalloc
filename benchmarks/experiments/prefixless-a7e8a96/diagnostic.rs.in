@@ -1,0 +1,32 @@
+// All five controls have identical exported signatures. The client supplies
+// the original length to every return, including variants that ignore it.
+macro_rules! pair {
+    ($a:ident, $f:ident, $pad:expr, $offset:expr, $slice:expr) => {
+        #[unsafe(no_mangle)]
+        pub extern "C" fn $a(n: usize) -> *mut u8 {
+            let layout = Layout::from_size_align(n + $pad, 16).unwrap();
+            let p = bomalloc::test_alloc(layout);
+            if p.is_null() { p } else { unsafe { p.add($offset) } }
+        }
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn $f(p: *mut u8, n: usize) {
+            unsafe {
+                let base = p.sub($offset);
+                if $slice {
+                    bomalloc::test_return(base, bomalloc::test_key(base));
+                } else {
+                    Heap.dealloc(base, Layout::from_size_align(n + $pad, 16).unwrap());
+                }
+            }
+        }
+    };
+}
+pair!(sized_alloc, sized_free, 0, 0, false);
+pair!(pad_alloc, pad_free, 16, 16, false);
+pair!(slice_alloc, slice_free, 0, 0, true);
+pair!(shift_alloc, shift_free, 16, 16, true);
+#[unsafe(no_mangle)]
+pub extern "C" fn prefix_alloc(n: usize) -> *mut c_void { bo_malloc(n) }
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prefix_free(p: *mut c_void, _: usize) { unsafe { bo_free(p) } }
+pair!(wide_alloc, wide_free, 16, 0, true);

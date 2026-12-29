@@ -1,0 +1,29 @@
+{
+  "os": "Linux-7.0.0-44-generic-aarch64-with-glibc2.39",
+  "arch": "aarch64",
+  "cpus": 6,
+  "rustc": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)\nbinary: rustc\ncommit-hash: 4ebd258257737d5b7635c116fa7d281627a7e937\ncommit-date: 2026-10-15\nhost: aarch64-unknown-linux-gnu\nrelease: 1.101.0-nightly\nLLVM version: 23.1.4\n",
+  "binaries": {
+    "bin/compiler.txt": "24965646e5a871d57f00726311d94396d289c57d2b2e346a619a5201c2f7abed",
+    "bin/capacity/libbomalloc_ffi.so": "47bea76fe036cb133978a5ababab31338a5650b7f5c298303e3a6e4961f73957",
+    "bin/capacity/scan": "4e7de3cfcf5b454cfc94187ec99861e3298abd8c44580dfa35a389556f4f392e",
+    "bin/capacity/traffic": "dfdbb3afc82029b96559d9a9674538c6c8e711e906c15144dc3029ea05d1bcbd",
+    "bin/capacity/abi": "c63476a74c35ec80ee9be96afb862dca7994a8bf1a8a41dc76234b7a8a0f90bc",
+    "bin/capacity/stress": "a7e2abf363db3281bdc3a355d6aa4f0b6901f1d111591d58d94bf6feb50d8595",
+    "bin/diag/libbomalloc_ffi.so": "891bce9a60ddf3735351c38174315f225468acd25624be5ea0688cb4ebd3ba38",
+    "bin/diag/traffic": "6cddadccd7e4c7219a2f4ef60c6dbf8944bb60c4ab8eeb2c8e0de99f17933594",
+    "bin/base/libbomalloc_ffi.so": "23bfca4b8c0230b7174ce8dfdcb38ba4ddeb145f46081134733e91a4fa0e7771",
+    "bin/base/scan": "e401166f06e60f45e26ce2497cc2a58bde1b186a64548527cbfeac232cf955c5",
+    "bin/base/traffic": "dfdbb3afc82029b96559d9a9674538c6c8e711e906c15144dc3029ea05d1bcbd",
+    "bin/base/abi": "2e7accc1f3fbef36a847c945efbac7d727fd4c465547119c75cccd6eb0651fe4",
+    "bin/base/stress": "2096ceee9624acbaf756fd16fce43f09bc52fef2985107552c76958e2581f218",
+    "bin/exact/libbomalloc_ffi.so": "8e9c9a16a3aecfb0bc26c07248078c72b8972b42a0c5e220c3e77b21af0b6a18",
+    "bin/exact/scan": "e401166f06e60f45e26ce2497cc2a58bde1b186a64548527cbfeac232cf955c5",
+    "bin/exact/traffic": "dfdbb3afc82029b96559d9a9674538c6c8e711e906c15144dc3029ea05d1bcbd",
+    "bin/exact/abi": "2e7accc1f3fbef36a847c945efbac7d727fd4c465547119c75cccd6eb0651fe4",
+    "bin/exact/stress": "2096ceee9624acbaf756fd16fce43f09bc52fef2985107552c76958e2581f218"
+  },
+  "start": 1798518672.1000953,
+  "end": 1798518682.0466332,
+  "sha256": "dcb42562077358451529a901b9ea637a978cde4a925dc026dee79882b8d72606"
+}

@@ -1,0 +1,26 @@
+#[doc(hidden)]
+pub const TEST_SLICE: usize = bomalloc_core::SLICE_SIZE;
+#[doc(hidden)]
+pub const TEST_SEGMENT: usize = bomalloc_core::SEGMENT_SIZE;
+#[doc(hidden)]
+pub use bomalloc_core::test_stride;
+#[doc(hidden)]
+#[inline(always)]
+pub fn test_alloc(l: Layout) -> *mut u8 {
+    try_local(|local| raw(local.try_alloc(l))).unwrap_or_else(|| fallback_alloc(l))
+}
+#[doc(hidden)]
+#[inline(always)]
+pub unsafe fn test_recover(p: *mut u8) -> *mut u8 {
+    unsafe { recover(p).as_ptr() }
+}
+#[doc(hidden)]
+#[inline(always)]
+pub unsafe fn test_key(p: *mut u8) -> u8 {
+    unsafe { bomalloc_core::slice_key(recover(p).as_ptr()) }
+}
+#[doc(hidden)]
+#[inline(always)]
+pub unsafe fn test_return(p: *mut u8, key: u8) {
+    unsafe { release_key(p, key) }
+}

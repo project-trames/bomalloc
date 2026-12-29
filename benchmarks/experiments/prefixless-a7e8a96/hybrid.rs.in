@@ -1,0 +1,157 @@
+// This file replaces Prefix and allocate() only in a temporary FFI crate.
+const ALIGN: usize = 16;
+const SMALL: usize = 4608;
+const SLICE: usize = 32768;
+const SEGMENT: usize = 2 << 20;
+const EXACT: bool = @EXACT@;
+const _: () = assert!(SLICE == bomalloc::TEST_SLICE && SEGMENT == bomalloc::TEST_SEGMENT);
+
+#[derive(Clone, Copy)]
+#[repr(C)]
+struct Prefix {
+    size: usize,
+    align: usize,
+}
+
+// A raw page-run allocation always belongs to a pooled segment. A direct
+// allocation must be recognizable *before* accessing a segment header.
+// Place its payload in the window reserved for metadata on pooled segments.
+impl Prefix {
+    fn backing(self) -> Option<(Layout, usize)> {
+        let n = self.size.max(1);
+        let mut align = self.align;
+        let mut offset = align;
+        if n.checked_add(align)? > SEGMENT / 2 {
+            align = align.max(SEGMENT);
+            if offset >= SLICE {
+                offset = align;
+            }
+        }
+        let layout = Layout::from_size_align(n.checked_add(offset)?, align).ok()?;
+        Some((layout, offset))
+    }
+
+    unsafe fn finish(self, raw: *mut u8, offset: usize) -> *mut c_void {
+        if raw.is_null() { return null_mut(); }
+        unsafe {
+            let user = raw.add(offset);
+            user.cast::<Self>().sub(1).write(self);
+            user.cast()
+        }
+    }
+
+    unsafe fn read(user: *mut c_void) -> Self {
+        unsafe { user.cast::<Self>().sub(1).read() }
+    }
+}
+
+#[inline(always)]
+fn small(size: usize, align: usize) -> bool {
+    align <= 4096 && size <= SMALL / align * align
+}
+
+#[inline(always)]
+unsafe fn key(user: *mut c_void) -> u8 {
+    if (user.addr() & (SEGMENT-1)) < SLICE {
+        return u8::MAX;
+    }
+    // Only pooled pointers can reach this load. Newly leased slices set
+    // their key before publication and returning a slice clears it.
+    unsafe { bomalloc::test_key(user.cast()) }
+}
+
+// One u16 per possible 16-byte start in [0,29120), counted from the end.
+// 1820 * (16 + 2) <= 32768. Valid only in the exact-size build.
+#[inline(always)]
+unsafe fn note(user: *mut u8) -> *mut u16 {
+    let offset = user.addr() % SLICE;
+    debug_assert!(EXACT && offset < 29120);
+    unsafe { bomalloc::test_recover(user) }.map_addr(|a| a - offset + SLICE - 2 * (1 + offset / 16)).cast()
+}
+
+#[inline(always)]
+unsafe fn remember(user: *mut u8, size: usize, align: usize) {
+    if EXACT {
+        let value = size + (align.trailing_zeros() as usize - 4) * (SMALL + 1);
+        unsafe { note(user).write(value as u16) };
+    }
+}
+
+unsafe fn describe(user: *mut c_void, k: u8) -> Prefix {
+    if k == u8::MAX {
+        unsafe { Prefix::read(user) }
+    } else if EXACT {
+        let v = unsafe { note(user.cast()).read() } as usize;
+        Prefix { size: v % (SMALL + 1), align: ALIGN << (v / (SMALL + 1)) }
+    } else {
+        let stride = bomalloc::test_stride(k);
+        // Every supported alignment for this class divides the stride.
+        // This can keep stronger alignment than the original caller asked for.
+        Prefix { size: stride, align: 1usize << stride.trailing_zeros() }
+    }
+}
+
+#[inline(always)]
+fn allocate(size: usize, alignment: usize, zero: bool) -> *mut c_void {
+    let align = alignment.max(ALIGN);
+    if small(size, align) {
+        // The arena grants the entire class to a live block. Use the arena
+        // entry directly; never pass a fabricated layout to GlobalAlloc.
+        let l = unsafe { Layout::from_size_align_unchecked(size.max(1), align) };
+        let p = bomalloc::test_alloc(l);
+        if !p.is_null() {
+            unsafe {
+                remember(p, size, align);
+                if zero {
+                    let count = if EXACT { size } else { bomalloc::test_stride(bomalloc::test_key(p)) };
+                    p.write_bytes(0, count);
+                }
+            }
+        }
+        return p.cast();
+    }
+    allocate_other(Prefix { size, align }, zero)
+}
+
+#[inline(never)]
+fn allocate_other(info: Prefix, zero: bool) -> *mut c_void {
+    let Some((layout, offset)) = info.backing() else { return null_mut() };
+    unsafe {
+        let p = if zero { Heap.alloc_zeroed(layout) } else { Heap.alloc(layout) };
+        info.finish(p, offset)
+    }
+}
+
+#[inline(never)]
+unsafe fn free_other(user: *mut c_void) {
+    unsafe {
+        let (layout, offset) = Prefix::read(user).backing().unwrap();
+        Heap.dealloc(user.cast::<u8>().sub(offset), layout);
+    }
+}
+
+unsafe fn resize(user: *mut c_void, size: usize) -> *mut c_void {
+    unsafe {
+        let k = key(user);
+        let old = describe(user, k);
+        let new = Prefix { size, ..old };
+        if k != u8::MAX && size <= bomalloc::test_stride(k) {
+            remember(user.cast(), size, old.align);
+            return user;
+        }
+        if k == u8::MAX && !small(size, old.align) {
+            let (a, from) = old.backing().unwrap();
+            let Some((b, to)) = new.backing() else { return null_mut() };
+            if from == to && a.align() == b.align() {
+                let raw = user.cast::<u8>().sub(from);
+                return new.finish(Heap.realloc(raw, a, b.size()), to);
+            }
+        }
+        let p = allocate(size, old.align, false);
+        if !p.is_null() {
+            std::ptr::copy_nonoverlapping(user.cast::<u8>(), p.cast(), old.size.min(size));
+            bo_free(user);
+        }
+        p
+    }
+}
