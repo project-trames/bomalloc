@@ -1,0 +1,33 @@
+
+impl<S: SegmentSource> BufferedLocal<'_, S> {
+    // Only C accepts this alternative size class. Rust callers continue
+    // receiving the layout and slot sequence they requested.
+    #[doc(hidden)]
+    #[inline(always)]
+    pub fn try_c(&mut self, layout: Layout) -> Option<NonNull<u8>> {
+        if layout.size() == 0 {
+            return None;
+        }
+        self.alloc_c(layout, bin(layout)?)
+    }
+
+    #[inline(always)]
+    fn alloc_c(&mut self, layout: Layout, index: usize) -> Option<NonNull<u8>> {
+        let ptr = self.alloc_buffered(layout, Some(index))?;
+        if ptr.addr().get() % crate::PAGE_SIZE == 16 {
+            return self.alternate(ptr, layout);
+        }
+        Some(ptr)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn alternate(&mut self, ptr: NonNull<u8>, layout: Layout) -> Option<NonNull<u8>> {
+        // A collision cannot be page-aligned or have alignment >= 32.
+        // Publish it through the arena bitmap instead of putting it right
+        // back on the TLS stack. One wider request suffices, even on OOM.
+        debug_assert!(layout.align() <= 16);
+        unsafe { self.arena.deallocate(ptr, layout) };
+        self.try_alloc(Layout::from_size_align(layout.size(), 32).ok()?)
+    }
+}

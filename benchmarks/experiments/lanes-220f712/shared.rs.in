@@ -1,0 +1,43 @@
+#[cfg(test)]
+#[test]
+fn rust_returns_before_c() {
+    unsafe {
+        let l = Layout::from_size_align(16, 16).unwrap();
+        for resize in [false, true] {
+            bo_collect();
+            let a = Heap.alloc(l);
+            let b = Heap.alloc(l);
+            assert!(!a.is_null() && !b.is_null());
+            assert_eq!(a.addr() % SLICE, 0);
+            assert_eq!(b.addr() - a.addr(), RUST_STEP);
+            a.write(0x41);
+            Heap.dealloc(b, l);
+            let p = if resize {
+                let old = bo_malloc(64).cast::<u8>();
+                assert!(!old.is_null());
+                old.write(0x42);
+                bo_realloc(old.cast(), 16)
+            } else {
+                bo_malloc(16)
+            };
+            assert!(!p.is_null());
+            assert_ne!(p.addr() % 4096, 16);
+            assert_eq!(bo_malloc_usable_size(p), AFTER_RUST);
+            if resize {
+                assert_eq!(p.cast::<u8>().read(), 0x42);
+            }
+            let last = bo_malloc_usable_size(p) - 1;
+            p.cast::<u8>().add(last).write(0x43);
+            assert_eq!(a.read(), 0x41);
+            let other = Heap.alloc(l);
+            assert!(!other.is_null());
+            other.write_bytes(0x44, 16);
+            assert_eq!(p.cast::<u8>().add(last).read(), 0x43);
+            bo_free(p);
+            Heap.dealloc(other, l);
+            Heap.dealloc(a, l);
+            bo_collect();
+            assert_eq!(bo_reserved_bytes(), 0);
+        }
+    }
+}

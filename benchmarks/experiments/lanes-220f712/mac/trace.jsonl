@@ -1,0 +1,5 @@
+{"mode": "bound", "first_slice_wide_indices": [], "first_2048_wide": 0, "remaining_wide": 0, "total_capacity": 1048576}
+{"mode": "lane", "first_slice_wide_indices": "all", "first_2048_wide": 2048, "remaining_wide": 63488, "total_capacity": 2097152}
+{"mode": "rare", "first_slice_wide_indices": [1, 257, 513, 769, 1025, 1281, 1537, 1793], "first_2048_wide": 8, "remaining_wide": 63488, "total_capacity": 2064512}
+{"mode": "host", "first_slice_wide_indices": [], "first_2048_wide": 0, "remaining_wide": 0, "total_capacity": 1048576}
+{"mode": "size", "first_slice_wide_indices": [], "first_2048_wide": 0, "remaining_wide": 0, "total_capacity": 1048576}
