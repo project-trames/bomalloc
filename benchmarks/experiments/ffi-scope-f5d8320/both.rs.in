@@ -1,0 +1,94 @@
+// A Rust library routine materializes a SQLite query result in a Rust Vec.
+// SQLite uses bo_* throughout. Rust owns every byte returned to the caller.
+#[path = "../sqlite.rs"]
+mod sqlite;
+use bomalloc::BoGlobalAllocator;
+use bomalloc_ffi as bo;
+use libsqlite3_sys as db;
+use std::ptr::null_mut;
+
+#[global_allocator]
+static RUST: BoGlobalAllocator = BoGlobalAllocator;
+
+fn stats() -> (usize, usize) {
+    (RUST.reserved(), bo::bo_reserved_bytes())
+}
+
+fn read_paths() -> (Vec<Vec<u8>>, (usize, usize)) {
+    let mut methods = sqlite::methods("bo");
+    let mut paths = Vec::new();
+    // SAFETY: single-threaded test process. Register methods before initialization.
+    // Copy each TEXT field while the row is live and close SQLite before return.
+    unsafe {
+        assert_eq!(
+            db::sqlite3_config(db::SQLITE_CONFIG_MALLOC, &raw mut methods),
+            db::SQLITE_OK
+        );
+        assert_eq!(db::sqlite3_initialize(), db::SQLITE_OK);
+        let mut conn = null_mut();
+        assert_eq!(
+            db::sqlite3_open(c":memory:".as_ptr(), &mut conn),
+            db::SQLITE_OK
+        );
+        let sql = c"CREATE TABLE files(id INTEGER PRIMARY KEY, path TEXT);
+            WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<8192)
+            INSERT INTO files SELECT x,printf('pkg/%d/file-%d.rs',x%17,x) FROM n;";
+        assert_eq!(
+            db::sqlite3_exec(conn, sql.as_ptr(), None, null_mut(), null_mut()),
+            db::SQLITE_OK
+        );
+        let mut stmt = null_mut();
+        let query = c"SELECT path FROM files ORDER BY id";
+        assert_eq!(
+            db::sqlite3_prepare_v2(conn, query.as_ptr(), -1, &mut stmt, null_mut()),
+            db::SQLITE_OK
+        );
+        loop {
+            match db::sqlite3_step(stmt) {
+                db::SQLITE_ROW => {
+                    let p = db::sqlite3_column_text(stmt, 0);
+                    let n = db::sqlite3_column_bytes(stmt, 0);
+                    assert!(!p.is_null() && n > 0);
+                    paths.push(std::slice::from_raw_parts(p, n as usize).to_vec());
+                }
+                db::SQLITE_DONE => break,
+                code => panic!("sqlite3_step returned {code}"),
+            }
+        }
+        let both = stats();
+        assert!(db::sqlite3_memory_used() > 0);
+        assert_eq!(db::sqlite3_finalize(stmt), db::SQLITE_OK);
+        assert_eq!(db::sqlite3_close(conn), db::SQLITE_OK);
+        assert_eq!(db::sqlite3_shutdown(), db::SQLITE_OK);
+        assert_eq!(db::sqlite3_memory_used(), 0);
+        (paths, both)
+    }
+}
+
+fn main() {
+    let separate = std::env::args().nth(1).unwrap() != "base";
+    let before = stats();
+    let (paths, both) = read_paths();
+    assert!(both.0 > 0 && both.1 > 0);
+    bo::bo_collect();
+    let closed = stats();
+    assert!(closed.0 > 0);
+    if separate {
+        assert_eq!((before.1, closed.1), (0, 0));
+    } else {
+        assert_eq!(both.0, both.1);
+        assert_eq!(closed.0, closed.1);
+    }
+    assert_eq!(paths.len(), 8192);
+    for (id, name) in (1..=8192).zip(&paths) {
+        assert_eq!(name, format!("pkg/{}/file-{id}.rs", id % 17).as_bytes());
+    }
+    let bytes: usize = paths.iter().map(Vec::len).sum();
+    drop(paths);
+    RUST.collect();
+    let end = stats();
+    println!(
+        "8192 {bytes} {} {} {} {} {} {} {} {}",
+        before.0, before.1, both.0, both.1, closed.0, closed.1, end.0, end.1
+    );
+}

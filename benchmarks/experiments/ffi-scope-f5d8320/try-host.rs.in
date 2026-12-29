@@ -1,0 +1,6 @@
+
+#[doc(hidden)]
+#[inline(always)]
+pub unsafe fn try_pages(p: *mut u8, cap: usize, n: usize) -> bool {
+    with_local(|local| unsafe { local.try_pages(recover(p),cap,n) })
+}

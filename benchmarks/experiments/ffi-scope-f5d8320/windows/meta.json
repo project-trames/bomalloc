@@ -1,0 +1,99 @@
+{
+  "os": "Windows-10-10.0.26300-SP0",
+  "arch": "AMD64",
+  "cpus": 20,
+  "rustc": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)\nbinary: rustc\ncommit-hash: 4ebd258257737d5b7635c116fa7d281627a7e937\ncommit-date: 2026-10-15\nhost: x86_64-pc-windows-msvc\nrelease: 1.101.0-nightly\nLLVM version: 23.1.4\n",
+  "suite": false,
+  "binaries": {
+    "bin/compiler.txt": "5bafb4dc7442f677d44f34bcb5fcf026252c1530245b2b7cb4080369896fbae3",
+    "bin/base/abi.exe": "0dca3b47e29b496c5b93f46807ab6b2fd9b6002d57352a81ec578c7a9e62eea4",
+    "bin/base/bomalloc_ffi.dll": "47aebbd9466628c1aadb0c9a8884d9ba52bc476df55deb81b4ee364d5fcb4bf9",
+    "bin/base/dense.exe": "514af3eca0f9115c712dd88433e57f77fb22515e55861192f3134742a9b9b091",
+    "bin/base/dual.exe": "263f53cffca2c2f4c812a668482a55202cb9bb3b03b98d5ae6a77e9ccb8fded3",
+    "bin/base/paths.exe": "4bd05357003f00890c5ae0972a0083906ba0fb2fa25c5a958d6482c30571331a",
+    "bin/base/pressure.exe": "1712924d11493c8863f708d44591f3d1267ec58178b2fbff1e9bbe1b8f74d1a7",
+    "bin/base/rust.json": "90f4127501dec824abc52e91c178527b3e77cd97706509113275ad1ebeba9010",
+    "bin/base/scan.exe": "1866e92ab4805e13444465e6255fbb3ee966e6412e4cffb0cd9c30b15fdb9844",
+    "bin/base/stress.exe": "fdd9fcd88ca1f7484e920de945883738d5df0c4c11e96c543659fe2706c5245f",
+    "bin/base/traffic.exe": "53d0638f8e00c5862918a7eded92fd347b9f7ff9402a87d3fc0c54f015bae67b",
+    "bin/direct/abi.exe": "6ec98dc5149172530e5d8ad7fa7b974a52d0ed63727691a41e9ba1e241ad9498",
+    "bin/direct/bomalloc_ffi.dll": "8eee53d2817ef91140dd7549ebd86204763f4aa3f461be6fa4dce2cbc98a7a14",
+    "bin/direct/dense.exe": "e46da102d0ce2e098433866e3661d2c1309877d964d51176b363f6af6f0b214f",
+    "bin/direct/dual.exe": "22016d5d98a0565525375507eec5a6e6c8a24f41874d9a2fd37145474a4e1aef",
+    "bin/direct/paths.exe": "8ada1c65816fa9f3acd610dacf9a556d35bac9242eb3b7dab2f7f0f2fd15a1d7",
+    "bin/direct/pressure.exe": "61c034a5ad6b7db92bb30561d44ae299114fba4d86582567fe73bfbd8b03f0b0",
+    "bin/direct/rust.json": "90f4127501dec824abc52e91c178527b3e77cd97706509113275ad1ebeba9010",
+    "bin/direct/scan.exe": "789c9fbe8a2f2c9ac1b579632b44ba1def9dc9afd64f75cbe1d0d75ff4adedbc",
+    "bin/direct/stress.exe": "051a0ce101836c45264bc55682cf7962f51a7227522cde2af22bedb681452473",
+    "bin/direct/traffic.exe": "5594fd77bf10e0f535a6d161b65bfcf0b2c9ebe161dda13fa933c500af82eafb",
+    "bin/own/abi.exe": "35182c12893ddefd1f19329372fa2012b77dc53818f56284611aed05a1c16f01",
+    "bin/own/bomalloc_ffi.dll": "eb9c9ff875472bc7da040630d9e135eb9d3f1fd2527cfdc37c1ca9fb8eaf2c02",
+    "bin/own/dense.exe": "1d793d8cd9d88cd2316f21fafb42bbdd20a902224a8e11ffef7bde82b5495029",
+    "bin/own/dual.exe": "a65afa85f768712fc59934f124fbed3932868b14596491f7d77975cc5e98b4be",
+    "bin/own/paths.exe": "49c0b8c7952ad78771b849d8859660d7f80a236b4328fe1678b75c59d15d624a",
+    "bin/own/pressure.exe": "71b10d9374ee2d145ce6935da2baf87e74d640c8bb76fd40a347aee0afa961f8",
+    "bin/own/rust.json": "90f4127501dec824abc52e91c178527b3e77cd97706509113275ad1ebeba9010",
+    "bin/own/scan.exe": "f63c4de031f90c0c49a57131b6719588e595711ab77b92933e543341c93eb69d",
+    "bin/own/stress.exe": "ed050c34be415173e95ea5cabd248ff19d97be5296c0f8a2bbd49dc21e99cfbf",
+    "bin/own/traffic.exe": "24e623b044c3ae56b23e8f6d135ba43d5ef97b129dcda0505193d2be7feb7e1c",
+    "bin/pages/abi.exe": "a8d9ae3b307fad2e320a3a53c01bf84baf57d4b620d454b6f09ffeae4259290f",
+    "bin/pages/bomalloc_ffi.dll": "8c8cd4fca9dcd8724b4a5bc1678a61b319ce5632400ff756a448e4099bda7048",
+    "bin/pages/dense.exe": "8573da24397056abca1cc6e0cf80535a083324eb932300b54d93ef7fb03bc25d",
+    "bin/pages/dual.exe": "e27fb894dc5ce34dfc0530d51c213d8aaadd0a12ab9a452e5cd7e06922b9c7ff",
+    "bin/pages/paths.exe": "43ed39e98bb2625aec266ed1c7a8daec328a400f5d19fcb7b9f810b8d114b889",
+    "bin/pages/pressure.exe": "0c5956bccdabb8e3e82e074c38a0d4a679b5cf0a1fd6574abf0d811b597b7754",
+    "bin/pages/rust.json": "90f4127501dec824abc52e91c178527b3e77cd97706509113275ad1ebeba9010",
+    "bin/pages/scan.exe": "60be4979496d1546d842c840d7c0902ad3f6bf398c558819100ce6f7e855617f",
+    "bin/pages/stress.exe": "8954c0d9513baa589f15f7e19e9526cc7aee24d424c4632e475f2a3d22db1e76",
+    "bin/pages/traffic.exe": "0149b8f7933ddf726d5666533b9cab6db127177bd1b297c884a65025e85cb2d2"
+  },
+  "checks": {
+    "base": {
+      "heaps": [
+        2097152,
+        2097152,
+        2097152
+      ],
+      "rust_rlib": {
+        "bomalloc": "dfd5c78b50039b426ccd391c1b12aa4578600f8bc058db617596fa990354b3b9",
+        "bomalloc_core": "cfe033ed2c183fb2e50893d1fde87208cd1cf1754cc431e3af150c663bbd8b77"
+      }
+    },
+    "own": {
+      "heaps": [
+        2097152,
+        2097152,
+        4194304
+      ],
+      "rust_rlib": {
+        "bomalloc": "dfd5c78b50039b426ccd391c1b12aa4578600f8bc058db617596fa990354b3b9",
+        "bomalloc_core": "cfe033ed2c183fb2e50893d1fde87208cd1cf1754cc431e3af150c663bbd8b77"
+      }
+    },
+    "direct": {
+      "heaps": [
+        2097152,
+        2097152,
+        4194304
+      ],
+      "rust_rlib": {
+        "bomalloc": "dfd5c78b50039b426ccd391c1b12aa4578600f8bc058db617596fa990354b3b9",
+        "bomalloc_core": "cfe033ed2c183fb2e50893d1fde87208cd1cf1754cc431e3af150c663bbd8b77"
+      }
+    },
+    "pages": {
+      "heaps": [
+        2097152,
+        2097152,
+        4194304
+      ],
+      "rust_rlib": {
+        "bomalloc": "dfd5c78b50039b426ccd391c1b12aa4578600f8bc058db617596fa990354b3b9",
+        "bomalloc_core": "cfe033ed2c183fb2e50893d1fde87208cd1cf1754cc431e3af150c663bbd8b77"
+      }
+    }
+  },
+  "start": 1798529105.5778105,
+  "end": 1798529122.886119,
+  "sha256": "9625bd7fcb17ba509057eb37f58152b52fca12c1d0bfc9e160f9ca5a712100d1"
+}

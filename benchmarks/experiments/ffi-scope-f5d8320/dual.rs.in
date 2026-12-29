@@ -1,0 +1,195 @@
+// Same executable and thread use both allocation APIs. The test harness
+// itself uses System so its allocations cannot disturb the heaps under test.
+use bomalloc::BoGlobalAllocator as Rust;
+use bomalloc_ffi as c;
+use std::alloc::{GlobalAlloc, Layout};
+use std::hint::black_box;
+use std::ptr::null_mut;
+use std::time::Instant;
+
+fn layout(n: usize) -> Layout {
+    Layout::from_size_align(n, 16).unwrap()
+}
+
+struct Live(*mut u8, *mut std::ffi::c_void);
+// Ownership of both objects moves to the one receiving thread.
+unsafe impl Send for Live {}
+
+fn validate(separate: bool) {
+    unsafe {
+        assert_eq!((Rust.reserved(), c::bo_reserved_bytes()), (0, 0));
+        let l = layout(16);
+        let mut objects = Vec::new();
+        let mut first = 0;
+        for i in 0..2048 {
+            let r = Rust.alloc(l);
+            assert!(!r.is_null());
+            if i == 0 {
+                first = r.addr();
+            }
+            assert_eq!(r.addr(), first + i * 16);
+            r.write_bytes(21, 16);
+            let p = c::bo_malloc(16);
+            assert!(!p.is_null());
+            if separate {
+                assert_ne!(p.addr() % 4096, 16);
+            }
+            p.cast::<u8>().write_bytes(42, 16);
+            objects.push(Live(r, p));
+        }
+        let rust_heap = Rust.reserved();
+        let c_heap = c::bo_reserved_bytes();
+        assert_eq!(rust_heap, 2 << 20);
+        assert_eq!(c_heap, 2 << 20);
+        if separate {
+            let p = Rust.alloc(layout(96));
+            assert!(!p.is_null());
+            Rust.dealloc(p, layout(96));
+            c::bo_thread_set_locality(3);
+            c::bo_thread_set_automatic_collection(0);
+            c::bo_thread_flush();
+            c::bo_collect();
+            let q = Rust.alloc(layout(96));
+            assert_eq!(p, q);
+            Rust.dealloc(q, layout(96));
+            c::bo_thread_set_locality(-1);
+            c::bo_thread_set_automatic_collection(1);
+        }
+        std::thread::spawn(move || {
+            for Live(r, p) in objects {
+                assert_eq!(r.add(15).read(), 21);
+                assert_eq!(p.cast::<u8>().add(15).read(), 42);
+                assert_eq!(c::bo_malloc_usable_size(p), 16);
+                Rust.dealloc(r, l);
+                c::bo_free(p);
+            }
+        })
+        .join()
+        .unwrap();
+        if separate {
+            c::bo_collect();
+            assert_eq!(c::bo_reserved_bytes(), 0);
+            assert_eq!(Rust.reserved(), rust_heap);
+        }
+        Rust.collect();
+        c::bo_collect();
+        assert_eq!((Rust.reserved(), c::bo_reserved_bytes()), (0, 0));
+        // A Rust shrink can no longer leave a stale C capacity in the cache.
+        let layout5 = layout(5 * 4096);
+        let p = Rust.alloc(layout5);
+        assert!(!p.is_null());
+        let q = Rust.realloc(p, layout5, 8192);
+        assert_eq!(p, q);
+        Rust.dealloc(q, layout(8192));
+        let other = c::bo_malloc(8192);
+        assert!(!other.is_null());
+        assert_eq!(c::bo_malloc_usable_size(other), 8192);
+        if separate {
+            assert_ne!(q.cast(), other);
+            Rust.collect();
+            assert_eq!(Rust.reserved(), 0);
+            assert!(c::bo_reserved_bytes() > 0);
+        }
+        c::bo_free(other);
+        c::bo_collect();
+        Rust.collect();
+        assert_eq!((Rust.reserved(), c::bo_reserved_bytes()), (0, 0));
+        println!(
+            "{} {} {}",
+            rust_heap,
+            c_heap,
+            if separate {
+                rust_heap + c_heap
+            } else {
+                rust_heap
+            }
+        );
+    }
+}
+
+unsafe extern "C" fn shim(n: i32) -> *mut std::ffi::c_void {
+    if n <= 0 {
+        null_mut()
+    } else {
+        c::bo_malloc(n as usize)
+    }
+}
+
+fn run<const KIND: usize>(count: usize) {
+    let mut seed = 1691u32;
+    let mut slots = [(null_mut::<u8>(), 16usize); 1024];
+    let alloc = black_box(shim as unsafe extern "C" fn(i32) -> *mut std::ffi::c_void);
+    let free = black_box(c::bo_free as unsafe extern "C" fn(*mut std::ffi::c_void));
+    let mut checksum = 0u64;
+    unsafe {
+        let start = Instant::now();
+        for i in 0..count {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            let n = [16, 25, 40, 65, 120, 512, 4096, 8192][(seed as usize >> 16) % 8];
+            let j = seed as usize % 1024;
+            // Mixed traffic always routes a given slot through the same API.
+            let rust = KIND == 0 || (KIND == 1 && j & 1 == 0);
+            let p = if rust {
+                Rust.alloc(layout(black_box(n)))
+            } else if KIND == 3 {
+                alloc(black_box(n as i32)).cast()
+            } else {
+                c::bo_malloc(black_box(n)).cast()
+            };
+            assert!(!p.is_null());
+            p.write_volatile(17);
+            p.add(n - 1).write_volatile(29);
+            let (old, k) = slots[j];
+            if !old.is_null() {
+                checksum += old.read_volatile() as u64;
+                if rust {
+                    Rust.dealloc(old, layout(k));
+                } else if KIND == 3 {
+                    free(old.cast());
+                } else {
+                    c::bo_free(old.cast());
+                }
+            }
+            slots[j] = (p, n);
+            checksum += i as u64;
+        }
+        for (j, (old, k)) in slots.iter().copied().enumerate() {
+            if !old.is_null() {
+                checksum += old.read_volatile() as u64;
+                if KIND == 0 || (KIND == 1 && j & 1 == 0) {
+                    Rust.dealloc(old, layout(k));
+                } else if KIND == 3 {
+                    free(old.cast());
+                } else {
+                    c::bo_free(old.cast());
+                }
+            }
+        }
+        let ns = start.elapsed().as_nanos();
+        let r = Rust.reserved();
+        let c = c::bo_reserved_bytes();
+        assert_eq!(
+            checksum,
+            count as u64 * 17 + (count as u64 - 1) * count as u64 / 2
+        );
+        Rust.collect();
+        c::bo_collect();
+        assert_eq!((Rust.reserved(), c::bo_reserved_bytes()), (0, 0));
+        println!("{count} {ns} {checksum} {r} {c}");
+    }
+}
+
+fn main() {
+    let args = std::env::args().collect::<Vec<_>>();
+    let count = 1 << 20;
+    match args[1].as_str() {
+        "check" => validate(args[2] != "base"),
+        "rust-only" => run::<0>(count),
+        "alternate" => run::<1>(count),
+        "ffi-only" => run::<2>(count),
+        "shim" => run::<3>(count),
+        _ => panic!("unknown case"),
+    }
+}

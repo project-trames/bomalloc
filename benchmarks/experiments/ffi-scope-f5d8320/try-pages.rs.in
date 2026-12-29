@@ -1,0 +1,12 @@
+
+impl<S: SegmentSource> BufferedLocal<'_, S> {
+    // SAFETY: valid only for an exclusive C block spanning 2..=32 pages.
+    // The second page records alignment and remains live on success.
+    #[doc(hidden)]
+    #[inline(always)]
+    pub unsafe fn try_pages(&mut self, p: NonNull<u8>, cap: usize, n: usize) -> bool {
+        let a = cap / crate::PAGE_SIZE;
+        let b = n.div_ceil(crate::PAGE_SIZE);
+        unsafe { self.resize_pages(p,a,b,Some(CLASSES+b-2)) }
+    }
+}

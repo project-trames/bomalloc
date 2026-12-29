@@ -1,0 +1,76 @@
+
+#[cfg(test)]
+#[test]
+fn carried_page_alignment() {
+    unsafe {
+        let mut p = null_mut();
+        assert_eq!(bo_posix_memalign(&mut p, 4096, 131072), 0);
+        assert!(!p.is_null());
+        p.cast::<u8>().write(81);
+        p.cast::<u8>().add(8191).write(92);
+        for n in [8192, 32768, 8192, 131072, 32768] {
+            let q = bo_realloc(p, n);
+            assert_eq!(p, q);
+            assert_eq!(describe(q, key(q)).align, 4096);
+            assert_eq!(bo_malloc_usable_size(q), n);
+            assert_eq!(q.cast::<u8>().add(8191).read(), 92);
+            p = q;
+        }
+        p = bo_realloc(p, 63);
+        assert!(!p.is_null() && p.addr() % 4096 == 0);
+        assert!(bo_malloc_usable_size(p) >= 63);
+        assert_eq!(p.cast::<u8>().read(), 81);
+        bo_free(p);
+        bo_collect();
+        assert_eq!(bo_reserved_bytes(), 0);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn ordinary_boundary() {
+    unsafe {
+        let mut p = bo_malloc(131073);
+        assert!(!p.is_null());
+        let mut old = 131073;
+        p.cast::<u8>().write(29);
+        for n in [1048560, 1048561, 131073, 4097, 131072, 131073] {
+            let end = n.min(old) - 1;
+            p.cast::<u8>().add(end).write(78);
+            let q = bo_realloc(p, n);
+            assert!(!q.is_null());
+            assert_eq!(q.cast::<u8>().read(), 29);
+            assert_eq!(q.cast::<u8>().add(end).read(), 78);
+            assert!(bo_malloc_usable_size(q) >= n);
+            old = n;
+            p = q;
+        }
+        assert!(bo_realloc(p, usize::MAX).is_null());
+        assert_eq!(p.cast::<u8>().read(), 29);
+        bo_free(p);
+        let z = bo_calloc(3, 65536);
+        assert!(!z.is_null());
+        assert_eq!(z.cast::<u8>().read(), 0);
+        assert_eq!(z.cast::<u8>().add(3 * 65536 - 1).read(), 0);
+        bo_free(z);
+        bo_collect();
+        assert_eq!(bo_reserved_bytes(), 0);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn busy_local_return() {
+    unsafe {
+        let p = bo_malloc(64);
+        assert!(!p.is_null());
+        bomalloc::test_busy(|| {
+            bo_free(p);
+            let q = bo_malloc(25);
+            assert!(!q.is_null());
+            bo_free(q);
+        });
+        bo_collect();
+        assert_eq!(bo_reserved_bytes(), 0);
+    }
+}

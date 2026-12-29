@@ -1,0 +1,107 @@
+{
+  "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+  "arch": "x86_64",
+  "cpus": 20,
+  "rustc": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)\nbinary: rustc\ncommit-hash: 4ebd258257737d5b7635c116fa7d281627a7e937\ncommit-date: 2026-10-15\nhost: x86_64-unknown-linux-gnu\nrelease: 1.101.0-nightly\nLLVM version: 23.1.4\n",
+  "suite": true,
+  "binaries": {
+    "bin/compiler.txt": "01343297e5fe024261de59674c6b845b2feed272e975c3cff6317fb56a561ab6",
+    "bin/base/dense": "3c22cefc58e7523b3b310b3d3d197f3db3650b5f02ceb96ede1b5355a81123f4",
+    "bin/base/stress": "804e3fc0ccaa101af6e88af1bdf85d409cda9324215a10b01a1655848ef40f8c",
+    "bin/base/scan": "d6be816799fec4d864bb945d78cd26fb4a1e0b2dba44454d956d1ec78e978716",
+    "bin/base/pressure": "dd64dc4a49693951c338dda1eab1d95122a502b6dc7af156cb5a262cd5f4487c",
+    "bin/base/c-api": "aedc8a4b2340161a8efef41fdb284a93df686075d6588f4b9f5eb6c1ba8426ff",
+    "bin/base/paths": "1b1f56175ccb4276751c31e25b9ca290a126063928f8daba02b4856c156a3978",
+    "bin/base/libbomalloc_ffi.so": "2b313b24ff7dd83568c0f0eb00ed61a5dee8ae134fae9a73d9877a05e96e889c",
+    "bin/base/bomalloc-compare": "da94a18636fbf6d95b11be1f6ec7815a4e13af1834bfac0ec6f868ddd2c04da0",
+    "bin/base/traffic": "eedd0bd1a50e18e3e2399988e0dd082e198337d379c2ddc4bd94964cd2fcbcf5",
+    "bin/base/rust.json": "9a837b5d118577f74fe1baa59b317ae08bc61829a7f6721c6337649b7a58a1b1",
+    "bin/base/abi": "d6d0c20399cd72c5b430b1c3974fb6f203ae5cbe9b7daf3351a131c2b273a7eb",
+    "bin/base/dual": "1984ea6a115f5bfb83f613d4e730aab8b0579ab1f73182477c620f62470988ae",
+    "bin/direct/dense": "3c22cefc58e7523b3b310b3d3d197f3db3650b5f02ceb96ede1b5355a81123f4",
+    "bin/direct/stress": "0f475bed029dbaaf5889b37ac79cf520745c9867d37dbf6981c164d3443aea80",
+    "bin/direct/scan": "6ce4fe3b19834720709d03c60efe40da8a5fb6bb42f09121debe701d380b98e6",
+    "bin/direct/pressure": "dd64dc4a49693951c338dda1eab1d95122a502b6dc7af156cb5a262cd5f4487c",
+    "bin/direct/c-api": "a577b00c1326afd3aaab0288e4baf89b29640af0d1b958fb4835c75d0bedc8a1",
+    "bin/direct/paths": "8e0e1c5ce035abe460277cbdcb67c50d9908486ca47905e2188e448f95bef79a",
+    "bin/direct/libbomalloc_ffi.so": "4c53e8f14ac0a53a262340527f01ff607c81757144fa1167a114d5997e4879c5",
+    "bin/direct/bomalloc-compare": "875869a0286fc63f4bfd98ee4f7261bcb035fabef75339e8ed6527a300bde2a6",
+    "bin/direct/traffic": "eedd0bd1a50e18e3e2399988e0dd082e198337d379c2ddc4bd94964cd2fcbcf5",
+    "bin/direct/rust.json": "9a837b5d118577f74fe1baa59b317ae08bc61829a7f6721c6337649b7a58a1b1",
+    "bin/direct/abi": "94ba4f080fec76f44ecebc8104d25da448418908b5419ff2f90e069340cb6252",
+    "bin/direct/dual": "27c01e2a37d194ac3e51fb295aea71a916c194a83c5809ff37ff2bdb227c8c42",
+    "bin/pages/dense": "3c22cefc58e7523b3b310b3d3d197f3db3650b5f02ceb96ede1b5355a81123f4",
+    "bin/pages/stress": "0f475bed029dbaaf5889b37ac79cf520745c9867d37dbf6981c164d3443aea80",
+    "bin/pages/scan": "6ce4fe3b19834720709d03c60efe40da8a5fb6bb42f09121debe701d380b98e6",
+    "bin/pages/pressure": "dd64dc4a49693951c338dda1eab1d95122a502b6dc7af156cb5a262cd5f4487c",
+    "bin/pages/c-api": "47f99928ef2015aed3b11ef1c15a0e3639110bea24fd5767aabda3e71cc04484",
+    "bin/pages/paths": "8e0e1c5ce035abe460277cbdcb67c50d9908486ca47905e2188e448f95bef79a",
+    "bin/pages/libbomalloc_ffi.so": "e3f64cae1bc5cdce96eaf6bbc7269949410356a5fa6fa098f0cf57e3f1aaf01a",
+    "bin/pages/bomalloc-compare": "875869a0286fc63f4bfd98ee4f7261bcb035fabef75339e8ed6527a300bde2a6",
+    "bin/pages/traffic": "eedd0bd1a50e18e3e2399988e0dd082e198337d379c2ddc4bd94964cd2fcbcf5",
+    "bin/pages/rust.json": "9a837b5d118577f74fe1baa59b317ae08bc61829a7f6721c6337649b7a58a1b1",
+    "bin/pages/abi": "94ba4f080fec76f44ecebc8104d25da448418908b5419ff2f90e069340cb6252",
+    "bin/pages/dual": "8b8c172bae50d5db82f1de637591db98e4f6469a942fa71f7ea76131ddb7e228",
+    "bin/own/dense": "3c22cefc58e7523b3b310b3d3d197f3db3650b5f02ceb96ede1b5355a81123f4",
+    "bin/own/stress": "0f475bed029dbaaf5889b37ac79cf520745c9867d37dbf6981c164d3443aea80",
+    "bin/own/scan": "6ce4fe3b19834720709d03c60efe40da8a5fb6bb42f09121debe701d380b98e6",
+    "bin/own/pressure": "dd64dc4a49693951c338dda1eab1d95122a502b6dc7af156cb5a262cd5f4487c",
+    "bin/own/c-api": "3cd621dd4fe3b7490926c880792fdd44410b41d629c300a28cd10ca0d75255fe",
+    "bin/own/paths": "8e0e1c5ce035abe460277cbdcb67c50d9908486ca47905e2188e448f95bef79a",
+    "bin/own/libbomalloc_ffi.so": "bc06e5b182893d962b630f56f100b2c62b38cc4ecc38797ff5fab849d502cd7e",
+    "bin/own/bomalloc-compare": "875869a0286fc63f4bfd98ee4f7261bcb035fabef75339e8ed6527a300bde2a6",
+    "bin/own/traffic": "eedd0bd1a50e18e3e2399988e0dd082e198337d379c2ddc4bd94964cd2fcbcf5",
+    "bin/own/rust.json": "9a837b5d118577f74fe1baa59b317ae08bc61829a7f6721c6337649b7a58a1b1",
+    "bin/own/abi": "94ba4f080fec76f44ecebc8104d25da448418908b5419ff2f90e069340cb6252",
+    "bin/own/dual": "a30227bd9a491a32600cc08988015fb6590f4c0bbc7b0ae2b7d70aaf1bcb54f3"
+  },
+  "checks": {
+    "base": {
+      "heaps": [
+        2097152,
+        2097152,
+        2097152
+      ],
+      "rust_rlib": {
+        "bomalloc": "aac464c86f20dd6606671d5b25344ca885f625644396d3e12756c3908ffc0866",
+        "bomalloc_core": "487544e505917b13c1d14c9f9a372ae3c714eb740071332d91238e2d987557b6"
+      }
+    },
+    "own": {
+      "heaps": [
+        2097152,
+        2097152,
+        4194304
+      ],
+      "rust_rlib": {
+        "bomalloc": "aac464c86f20dd6606671d5b25344ca885f625644396d3e12756c3908ffc0866",
+        "bomalloc_core": "487544e505917b13c1d14c9f9a372ae3c714eb740071332d91238e2d987557b6"
+      }
+    },
+    "direct": {
+      "heaps": [
+        2097152,
+        2097152,
+        4194304
+      ],
+      "rust_rlib": {
+        "bomalloc": "aac464c86f20dd6606671d5b25344ca885f625644396d3e12756c3908ffc0866",
+        "bomalloc_core": "487544e505917b13c1d14c9f9a372ae3c714eb740071332d91238e2d987557b6"
+      }
+    },
+    "pages": {
+      "heaps": [
+        2097152,
+        2097152,
+        4194304
+      ],
+      "rust_rlib": {
+        "bomalloc": "aac464c86f20dd6606671d5b25344ca885f625644396d3e12756c3908ffc0866",
+        "bomalloc_core": "487544e505917b13c1d14c9f9a372ae3c714eb740071332d91238e2d987557b6"
+      }
+    }
+  },
+  "start": 1798529130.8387501,
+  "end": 1798529146.6944034,
+  "sha256": "48d70eab5e138a125e1ba8dfd128fda3c076212ea7dcdf2e00cb7b2d229379a5"
+}

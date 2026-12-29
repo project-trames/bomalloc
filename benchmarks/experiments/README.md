@@ -1,6 +1,6 @@
 # 分配器机制实验
 
-[无前缀地址标记与共享堆](lanes-220f712/README.md) · [无前缀扩缩与大块缓存](growth-91f69b0/README.md) · [C 无前缀与整档容量](prefixless-a7e8a96/README.md) · [C 分配热路径五环境实验](c-path-5434244/README.md) · [尾延迟与 C 接口机制研究](tail-c/README.md) · [页缓存补充和尾延迟](refill/README.md) · [C 前缀与线程缓存](prefix/README.md) · [地址跨度和单笔申请](address.md) · [Linux 大页策略](mapping.md) · [段目录扩展性](../../docs/scaling.md) · [四个分配器的对照](../results/README.md) · [实验方法](../lab.md)
+[C 堆隔离与 Rust 接口](ffi-scope-f5d8320/README.md) · [无前缀地址标记与共享堆](lanes-220f712/README.md) · [无前缀扩缩与大块缓存](growth-91f69b0/README.md) · [C 无前缀与整档容量](prefixless-a7e8a96/README.md) · [C 分配热路径五环境实验](c-path-5434244/README.md) · [尾延迟与 C 接口机制研究](tail-c/README.md) · [页缓存补充和尾延迟](refill/README.md) · [C 前缀与线程缓存](prefix/README.md) · [地址跨度和单笔申请](address.md) · [Linux 大页策略](mapping.md) · [段目录扩展性](../../docs/scaling.md) · [四个分配器的对照](../results/README.md) · [实验方法](../lab.md)
 
 ## 大地址范围
 
