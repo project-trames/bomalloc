@@ -111,9 +111,9 @@ checks/abi.sh   # C ABI integration test on macOS or Linux
 
 The latest evaluation (allocator source [`6855d41`](https://github.com/project-trames/bomalloc/commit/6855d410c818b681e0d70516a16f7655ade76549), **29,440 verified process records**) compares **eight allocators**—`bomalloc`, `mimalloc`, `jemalloc`, `snmalloc`, `rpmalloc`, `ferroc`, `talc`, and each platform's system allocator—across **five environments**: **macOS ARM64** (Apple M6), **Linux ARM64** (Lima VM on M6), **Windows 11 x86-64** (Core i7-12700K), **WSL2 Ubuntu x86-64** (Core i7-12700K), and **bare-metal Linux x86-64** (PVE, Celeron J4105).
 
-- **Full verified reports**: [Five-platform report (29,440 processes)](benchmarks/results/c-pages-85e74f2/README.md) · [Per-workload tables](benchmarks/results/c-pages-85e74f2/tables.md) · [Five-platform interactive viewer](benchmarks/results/c-pages-85e74f2/index.html) · [Method & reproduction](benchmarks/results/c-pages-85e74f2/method.md)
+- **Full verified reports**: [Five-platform report (29,440 processes)](benchmarks/results/c-pages-85e74f2/README.en.md) · [Per-workload tables](benchmarks/results/c-pages-85e74f2/tables.en.md) · [Method & reproduction](benchmarks/results/c-pages-85e74f2/method.en.md) · [Interactive viewer (ZH)](benchmarks/results/c-pages-85e74f2/index.html)
 - **Independent prefixless C heap (`6855d41` vs. `85e74f2`)**: Isolating the C heap and removing 16 B prefixes for buffered C allocations up to 128 KiB (alignment ≤ 4 KiB) reduced standalone shared-library 64 B alloc/touch/free time by **6.0%–30.8%** (callback `c-hot`: **−11.9% to −33.8%** across all five platforms, 8/8 paired wins each) and made `c-mixed` fastest on **all five platforms** (with macOS `c-mixed` +5.9% slower than the previous `bomalloc` build; packaging with `cargo build-ffi` `panic = "abort"` saves a further **9.4%–24.6%** on standalone 64 B dynamic-library calls).
-- **256 KiB page-reserve borrowing (`0.4.1`)**: Kept enabled—reduced 4-thread `mixed` wall time by **6.0%–6.6%** and 4-thread `p99.9` tail latency by **5.7%–17.0%** across all five platforms with ≤ ±0.07 MiB idle memory delta (see [previous 0.4.1 study](benchmarks/results/5434244/README.md)).
+- **256 KiB page-reserve borrowing (`0.4.1`)**: Kept enabled—reduced 4-thread `mixed` wall time by **6.0%–6.6%** and 4-thread `p99.9` tail latency by **5.7%–17.0%** across all five platforms with ≤ ±0.07 MiB idle memory delta.
 
 ### Eight-Way Overview (50 Throughput Cases)
 
@@ -131,7 +131,7 @@ All 46 common throughput cases include all eight allocators; the 4 C ABI and SQL
 
 ### Selected Workloads — Both Strengths and Trade-Offs
 
-Median wall time per operation in **ns/op** (lower is better; `p99.9` is sampled 4-thread mixed replacement tail latency in **ns**). Bold marks the lowest value among the listed peers in each row (full 8-way numbers in [`tables.md`](benchmarks/results/c-pages-85e74f2/tables.md)).
+Median wall time per operation in **ns/op** (lower is better; `p99.9` is sampled 4-thread mixed replacement tail latency in **ns**). Bold marks the lowest value among the listed peers in each row (full 8-way numbers in [`tables.en.md`](benchmarks/results/c-pages-85e74f2/tables.en.md)).
 
 #### macOS ARM64 (Apple M6)
 
