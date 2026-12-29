@@ -23,7 +23,7 @@ Add `bomalloc-core` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-bomalloc-core = "0.4"
+bomalloc-core = "0.5"
 ```
 
 Implement [`SegmentSource`](https://docs.rs/bomalloc-core/latest/bomalloc_core/trait.SegmentSource.html) to provide 2 MiB-aligned backing memory (`SEGMENT_SIZE`), share one `Arena` across execution contexts, and keep one `Local` or `BufferedLocal` per context.

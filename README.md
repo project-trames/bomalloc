@@ -65,7 +65,7 @@
 
 ```toml
 [dependencies]
-bomalloc = "0.4"
+bomalloc = "0.5"
 ```
 
 ```rust
@@ -81,7 +81,7 @@ static GLOBAL: bomalloc::BoGlobalAllocator = bomalloc::BoGlobalAllocator;
 
 ```toml
 [dependencies]
-bomalloc-core = "0.4"
+bomalloc-core = "0.5"
 ```
 
 ```sh
@@ -111,7 +111,7 @@ checks/abi.sh   # C ABI integration test on macOS or Linux
 
 The latest evaluation (allocator source [`6855d41`](https://github.com/project-trames/bomalloc/commit/6855d410c818b681e0d70516a16f7655ade76549), **29,440 verified process records**) compares **eight allocators**—`bomalloc`, `mimalloc`, `jemalloc`, `snmalloc`, `rpmalloc`, `ferroc`, `talc`, and each platform's system allocator—across **five environments**: **macOS ARM64** (Apple M6), **Linux ARM64** (Lima VM on M6), **Windows 11 x86-64** (Core i7-12700K), **WSL2 Ubuntu x86-64** (Core i7-12700K), and **bare-metal Linux x86-64** (PVE, Celeron J4105).
 
-- **Full verified reports**: [Five-platform report (29,440 processes)](benchmarks/results/c-pages-85e74f2/README.en.md) · [Per-workload tables](benchmarks/results/c-pages-85e74f2/tables.en.md) · [Method & reproduction](benchmarks/results/c-pages-85e74f2/method.en.md) · [Interactive viewer (ZH)](benchmarks/results/c-pages-85e74f2/index.html)
+- **Full verified reports**: [Five-platform report (29,440 processes)](benchmarks/results/c-pages-85e74f2/README.en.md) · [Per-workload tables](benchmarks/results/c-pages-85e74f2/tables.en.md) · [Method & reproduction](benchmarks/results/c-pages-85e74f2/method.en.md) · [Interactive viewer](benchmarks/results/c-pages-85e74f2/index.en.html)
 - **Independent prefixless C heap (`6855d41` vs. `85e74f2`)**: Isolating the C heap and removing 16 B prefixes for buffered C allocations up to 128 KiB (alignment ≤ 4 KiB) reduced standalone shared-library 64 B alloc/touch/free time by **6.0%–30.8%** (callback `c-hot`: **−11.9% to −33.8%** across all five platforms, 8/8 paired wins each) and made `c-mixed` fastest on **all five platforms** (with macOS `c-mixed` +5.9% slower than the previous `bomalloc` build; packaging with `cargo build-ffi` `panic = "abort"` saves a further **9.4%–24.6%** on standalone 64 B dynamic-library calls).
 - **256 KiB page-reserve borrowing (`0.4.1`)**: Kept enabled—reduced 4-thread `mixed` wall time by **6.0%–6.6%** and 4-thread `p99.9` tail latency by **5.7%–17.0%** across all five platforms with ≤ ±0.07 MiB idle memory delta.
 
@@ -219,7 +219,7 @@ RSS increase (working set on Windows) in **MiB** 200 ms after freeing all object
 
 ## Status
 
-`bomalloc` is currently **`0.4.1` (experimental)**, succeeding the archived `0.3.x` prototype with a rewritten `#![no_std]` core. The core implements exclusive small-object leases, non-intrusive remote publication, unleased slice adoption, bounded backing quotas, in-place page-run growth, and cooperative reclamation. Automatic hardware topology discovery is not yet implemented, and benchmark results alone do not establish long-running production readiness. Under a tight arena limit, a busy directory shard can return a transient allocation failure.
+`bomalloc` is currently **`0.5.0` (experimental)**, succeeding the archived `0.3.x` prototype with a rewritten `#![no_std]` core. `0.5.0` isolates the C ABI heap (`bomalloc-ffi`) and removes 16 B allocation prefixes for buffered C requests up to 128 KiB (alignment ≤ 4 KiB) while retaining `0.4.1`'s 256 KiB page-reserve borrowing, exclusive small-object leases, non-intrusive remote publication, unleased slice adoption, bounded backing quotas, in-place page-run growth, and cooperative reclamation. Automatic hardware topology discovery is not yet implemented, and benchmark results alone do not establish long-running production readiness. Under a tight arena limit, a busy directory shard can return a transient allocation failure.
 
 ---
 

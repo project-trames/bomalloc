@@ -1,6 +1,6 @@
 # Independent C Heap Five-Platform Evaluation
 
-2026-12-29 · [中文原版](README.md) · [Per-workload tables](tables.en.md) · [Offline viewer](index.html) · [Method & reproduction](method.en.md) · [Summary CSV](summary.csv)
+2026-12-29 · [中文原版](README.md) · [Per-workload tables](tables.en.md) · [Offline viewer](index.en.html) · [Method & reproduction](method.en.md) · [Summary CSV](summary.csv)
 
 **Recommendation: keep the independent C heap.** Common fixed-size allocations and frees are faster on all five platforms. Under the same packaging policy, standalone shared-library alloc/touch/free time for 64 B objects dropped by **6.0% to 30.8%**. Mixed-size requests are faster on four platforms and **5.9% slower** on macOS. If only one follow-up item is pursued next, prioritize the 1,024-live-slot mixed workload on macOS, where all 12 standalone client pairs moved in the same direction.
 

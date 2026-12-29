@@ -23,7 +23,7 @@ Add `bomalloc` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-bomalloc = "0.4"
+bomalloc = "0.5"
 ```
 
 Register `BoGlobalAllocator` as your global allocator:
@@ -52,7 +52,7 @@ fn main() {
 ## Related Crates
 
 - [`bomalloc-core`](https://crates.io/crates/bomalloc-core): Zero-dependency `#![no_std]` core allocator for freestanding targets, kernels, and custom `SegmentSource` backends.
-- [`bomalloc-ffi`](https://crates.io/crates/bomalloc-ffi): Prefixed version 2 C ABI (`staticlib` / `cdylib`) with [`include/bomalloc.h`](https://github.com/project-trames/bomalloc/blob/main/include/bomalloc.h).
+- [`bomalloc-ffi`](https://crates.io/crates/bomalloc-ffi): Named version 2 C ABI (`staticlib` / `cdylib`) with an independent heap and [`include/bomalloc.h`](https://github.com/project-trames/bomalloc/blob/main/include/bomalloc.h).
 
 ## Documentation & Benchmarks
 
@@ -65,7 +65,7 @@ For architecture diagrams, full cross-platform benchmark reports (macOS ARM64, L
 
 ## Status
 
-`bomalloc` `0.4.1` is **experimental**, succeeding the archived `0.3.x` prototype with a rewritten `#![no_std]` core. `0.4.1` allows small bins to borrow up to 256 KiB from the shared 2 MiB page reserve (`df258dc`), reducing 4-thread mixed latency and `>= 500 ns` tail frequency across four tested hosts.
+`bomalloc` `0.5.0` is **experimental**, succeeding the archived `0.3.x` prototype with a rewritten `#![no_std]` core. `0.5.0` isolates the C ABI heap and removes prefixes for buffered C allocations up to 128 KiB (alignment ≤ 4 KiB), building on `0.4.1`'s 256 KiB small-bin page-reserve borrowing.
 
 ## License
 

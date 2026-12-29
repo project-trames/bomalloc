@@ -1,6 +1,6 @@
 # Independent C Heap Benchmark Method & Reproduction
 
-[Report (EN)](README.en.md) · [Per-workload tables](tables.en.md) · [中文原版](method.md) · [Offline viewer](index.html)
+[Report (EN)](README.en.md) · [Per-workload tables](tables.en.md) · [中文原版](method.md) · [Offline viewer](index.en.html)
 
 ## Scope
 

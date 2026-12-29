@@ -1,6 +1,6 @@
 # Allocator comparisons
 
-[2026-12-29 · Independent C heap & eight allocators on five platforms (EN)](c-pages-85e74f2/README.en.md) · [Results by workload (EN)](c-pages-85e74f2/tables.en.md) · [中文版](c-pages-85e74f2/README.md) · [Offline viewer (ZH)](c-pages-85e74f2/index.html)
+[2026-12-29 · Independent C heap & eight allocators on five platforms (EN)](c-pages-85e74f2/README.en.md) · [Results by workload (EN)](c-pages-85e74f2/tables.en.md) · [Offline viewer (EN)](c-pages-85e74f2/index.en.html) · [中文版](c-pages-85e74f2/README.md)
 
 [2026-12-29 · Previous 0.4.1 eight-allocator baseline (ZH)](5434244/README.md) · [Offline viewer](5434244/index.html) · [Results by workload](5434244/tables.md)
 

@@ -1,6 +1,6 @@
 # Per-Workload Tables
 
-[Report (EN)](README.en.md) · [中文原版](tables.md) · [Offline viewer](index.html) · [Full medians & MAD](summary.csv)
+[Report (EN)](README.en.md) · [中文原版](tables.md) · [Offline viewer](index.en.html) · [Full medians & MAD](summary.csv)
 
 ## 46 Common Throughput Cases (All Eight Allocators)
 
