@@ -1,0 +1,3 @@
+# Preserve the exact hashed Windows process stream.
+windows/samples.jsonl -text whitespace=cr-at-eol
+sensitivity.jsonl -text whitespace=cr-at-eol

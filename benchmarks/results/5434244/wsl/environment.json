@@ -1,0 +1,31 @@
+{
+  "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+  "cpu": "12th Gen Intel(R) Core(TM) i7-12700K",
+  "cpus": 20,
+  "compiler": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)\nbinary: rustc\ncommit-hash: 4ebd258257737d5b7635c116fa7d281627a7e937\ncommit-date: 2026-10-15\nhost: x86_64-unknown-linux-gnu\nrelease: 1.101.0-nightly\nLLVM version: 23.1.4\n",
+  "hashes": {
+    "bin/rust-peers": "272199fc72f8d60f2dbf701989aff9c396b8f35f40cad77094e9cf9f26ca2cd7",
+    "bin/app-talc": "df39527ad63ef2d1873bfbac5785a29ccc21f39c79bc898a2b1595bf3f4e88de",
+    "bin/c-api": "23c86c236945bc20e4323e3604b188307ae4a9a52f1db1ea377db493d71d44e3",
+    "bin/app-rp": "37af76755273578914ac0da03e54b607b735be0d4d5c8cc727c6e1e946739f93",
+    "bin/bomalloc-compare": "ddf756f592a36e61451c48b2a08ba1ca6c70007ac5b46e78197386930a8d9808",
+    "bin/app-bo": "1ca81fc73cb3e1407d695ce4d681abed07428feace8a6dbea977f7bcdd73bb94",
+    "bin/app-mi": "68431474dad724488d19ca2cd4591f5372571fcd2454ddbebe80c01afe7ac059",
+    "bin/address-span": "6a96f3bf34249006aba7105b57d70159832803e17f6d5de21ec0c711262dfcd8",
+    "bin/app-ferroc": "954ccff68056a7184922e1846b606f5a894de603be7226a033ca3aa57fb8efe2",
+    "bin/app-sys": "012286f8681f4b1e9ac4e8b0c7c1da7766e0cf4600b62e2f7b2902fa1ac3f43c",
+    "bin/app-sn": "b6403195dcca01b22f82e7525292cf28c009e670e5f66431bb3e440c2d6cee7a",
+    "bin/app-je": "9e7e710fd867443da3414696e5e4eb0ea9a656c6fe0559dbd67cb74611455b56",
+    "bin/compiler": "01343297e5fe024261de59674c6b845b2feed272e975c3cff6317fb56a561ab6",
+    "bin/old/c-api": "866278195fc3f0bb83a00077890a51c46ecc421efcd123c75f0ec80d2754656e",
+    "bin/old/bomalloc-compare": "62ee0637f0bac5e95a506de72a93e097eedc0b42ac9aed11d307aece3573ee1d",
+    "bin/abort/client": "e2274fa32b26fd4f99e0df8d8014e3c1964f7952c9ca439629189c13ef1a45bb",
+    "bin/abort/libbomalloc_ffi.so": "2b313b24ff7dd83568c0f0eb00ed61a5dee8ae134fae9a73d9877a05e96e889c",
+    "bin/unwind/client": "e2274fa32b26fd4f99e0df8d8014e3c1964f7952c9ca439629189c13ef1a45bb",
+    "bin/unwind/libbomalloc_ffi.so": "3c7edecb2f85707ec8248b3ac2f85c536b173eb862841b5b26def1c2d5f9c69c"
+  },
+  "start": 1798512947.9423454,
+  "scale": 4,
+  "end": 1798513412.5984945,
+  "sha256": "44d08479e713fd49aef4ee78c7dc2512f7ef3521462e80d10d4f85213ac23266"
+}

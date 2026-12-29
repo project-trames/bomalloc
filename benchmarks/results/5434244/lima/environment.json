@@ -1,0 +1,31 @@
+{
+  "os": "Linux-7.0.0-44-generic-aarch64-with-glibc2.39",
+  "cpu": "aarch64",
+  "cpus": 6,
+  "compiler": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)\nbinary: rustc\ncommit-hash: 4ebd258257737d5b7635c116fa7d281627a7e937\ncommit-date: 2026-10-15\nhost: aarch64-unknown-linux-gnu\nrelease: 1.101.0-nightly\nLLVM version: 23.1.4\n",
+  "hashes": {
+    "bin/address-span": "1328e8aabe5cd8c4206f6e0f34e1d1c85c2a2839cdd9f921b006bafb4c16fdd6",
+    "bin/bomalloc-compare": "f10957fc97828a2e7b35c75d3514ba25a99d641a48a2b55c873d271b9b7682ec",
+    "bin/app-talc": "138a47fdbacc2220bd9269251211a6813c109c85e5a9d9776241840615c37a4e",
+    "bin/app-sn": "5303b6a9f73d4c4497aef1e80a2547c9e96423fe1fb061aa63dcb3165e1d3356",
+    "bin/c-api": "78d4d1167eb210313b70cc126f01753170576f6092aeff404034da6d42b21423",
+    "bin/compiler": "24965646e5a871d57f00726311d94396d289c57d2b2e346a619a5201c2f7abed",
+    "bin/rust-peers": "a3207356403230203efcf2bd91151168b01282b8ce19c0deb30280cd8369d794",
+    "bin/app-bo": "8e682d1ef6a140f3c86d7c60981dbe23102a5381de6435791a88fe9c3a19ae40",
+    "bin/app-ferroc": "41bf0738ec58dd7f85a50916c7e00e21ed838cafeae96dcb090eb909169e22b6",
+    "bin/app-je": "7c82579c562ca6857db9b63ab3d24382c361cbedf5591f7d280a8515de8bacd7",
+    "bin/app-mi": "05768bf6600fa29ba8e3a08893077dd93c049443bb9e706379e3f4bb7a5f41b8",
+    "bin/app-sys": "f21dbbace7989378d5124220bb65e394ae28cea015f36adacb71d58a712c81a7",
+    "bin/app-rp": "67add70d9c3ed59f38723c4b996f9a679c81eda817c61e445d32dfb1c700f13c",
+    "bin/old/bomalloc-compare": "bfb5ff1ffabe8a677c53e04fcbfafb2ac3ec3d9e9cc4c04e648d1a55255d7707",
+    "bin/old/c-api": "38a368cfcafd8a6e2d1871c6cd0cecbe02f33daa8b16494b3776147942935db9",
+    "bin/unwind/libbomalloc_ffi.so": "73bb10f7ab709e3e26011a622fb82d79d64072c9afdf55516d8b653d8c51674f",
+    "bin/unwind/client": "34d123f298c245f65a239cd2a3537f1c350060bc6c7b7bfaa4d3bfdfd6dfdc6d",
+    "bin/abort/libbomalloc_ffi.so": "23bfca4b8c0230b7174ce8dfdcb38ba4ddeb145f46081134733e91a4fa0e7771",
+    "bin/abort/client": "34d123f298c245f65a239cd2a3537f1c350060bc6c7b7bfaa4d3bfdfd6dfdc6d"
+  },
+  "start": 1798512449.6211627,
+  "scale": 4,
+  "end": 1798512806.8713493,
+  "sha256": "d28b4517e46fc67542953af784b78f76053d01804d213940f04cf65a37aa5f74"
+}

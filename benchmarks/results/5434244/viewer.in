@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bomalloc · 五平台性能实测</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f4;color:#112f32;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:1380px;margin:auto;padding:30px 4vw}header{background:#102f35;color:#f5fcf8;border-top:5px solid #57deaf}h1{font-size:clamp(25px,4vw,40px);line-height:1.2;margin:10px 0;letter-spacing:-.035em}header p{color:#b4cecb;margin:8px 0 0}small{font:600 12px ui-monospace,monospace;letter-spacing:.09em;color:#70e6be}nav,.tools,#overview{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px}button,select,input{font:inherit;color:inherit;border:1px solid #c7d5d3;background:white;border-radius:7px;padding:7px 12px;cursor:pointer}button[aria-pressed=true]{background:#154751;color:white;border-color:#154751}input{cursor:text;max-width:180px}#overview button{flex:1 1 145px;text-align:left;padding:14px 16px}b{display:block;font-size:24px;font-weight:650}#overview i{display:block;height:5px;background:#42c49c;margin-top:8px;border-radius:4px}#overview span{font-size:12px;opacity:.8}.scroll{overflow:auto;max-height:65vh;border:1px solid #d7e1de;border-radius:9px;background:white}table{border-collapse:separate;border-spacing:0;width:100%;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:14px}th,td{text-align:right;padding:10px 12px;border-bottom:1px solid #e8edeb}thead th{background:#e0eae8;position:sticky;top:0;z-index:2}th:first-child{text-align:left;position:sticky;left:0;background:#f8fbfa;z-index:1}thead th:first-child{z-index:3;background:#e0eae8}td.best{color:#006443;background:#d7f6e7;font-weight:700}td.bo{box-shadow:inset 3px 0 #42c49c}tbody tr:hover td{background:#fff5d8}.tools{align-items:center;margin-bottom:12px}.tools label{display:flex;align-items:center;gap:7px}#save{margin-left:auto}p{color:#456266}#note{font-size:14px}.foot{font-size:13px;color:#516d70}td[data-k]{cursor:pointer}dialog{border:0;border-radius:14px;color:inherit;max-width:min(560px,95vw);padding:25px}dialog::backdrop{background:#102f3577}dialog button{float:right}#bars div{display:grid;grid-template-columns:44px 1fr 90px;align-items:center;gap:6px;font-variant-numeric:tabular-nums}#bars i{background:#128c72;height:10px}#bars span{text-align:right}h2{font-size:18px;margin:5px 0 14px}@media(max-width:650px){main{padding:18px 12px}th,td{padding:8px}#overview button{padding:8px}#overview b{font-size:18px}#overview button{flex-basis:105px}button,input,select{padding:6px 9px;font-size:14px}}
+</style>
+<header><main><small>BOMALLOC / 0.4.1 · 5434244</small><h1>八个分配器，五个运行环境</h1><p>2026.12.29　·　同场景轮换顺序　·　每次独立进程　·　默认显示实测中位数</p></main></header>
+<main>
+<h2>选择平台 · bomalloc 耗时最低的吞吐项</h2>
+<section id="overview"></section>
+<nav id="tabs"></nav>
+<div class="tools"><label>指标<select id="metric"></select></label><label>显示<select id="display"><option>中位数</option><option>相对首列倍数</option><option>绝对中位差 MAD</option><option>成功次数</option></select></label><input type="search" id="query" placeholder="筛选场景或尺寸" aria-label="筛选场景或尺寸"><button id="save">导出当前表 CSV</button></div>
+<p id="note"></p><div class="scroll"><table id="grid"></table></div>
+<p class="foot">绿色为行内最低中位数，按未舍入值比较。点击数值查看各次成功样本。— 表示未覆盖或没有成功样本。相对值用该列除以首列，首列非正时留空。内存增量受进程基线影响。Windows 的 ferroc 使用页大小及 winpthreads 适配。</p>
+</main>
+<dialog id="detail"><form method="dialog"><button>关闭</button></form><h2 id="title"></h2><p id="desc"></p><div id="bars"></div></dialog>
+<script>
+const data=DATASET, hosts=HOSTS, labels=LABELS
+const $=id=>document.getElementById(id)
+const groups={
+speed:['吞吐','每操作墙钟耗时，单位 ns。46 项常规吞吐和 4 项额外扩缩容。C 与 SQLite 仅比较六家。'],
+tail:['尾延迟','混合分配每 32 次采样一次，单位 ns。p999 表示 p99.9。0 表示计时器未跨刻度。'],
+memory:['内存','各阶段相对初始 RSS 的增量，单位 MiB。Windows 取工作集。'],
+cache:['缓存对照','新版本与 v0.4.0 分配逻辑对照。耗时用 ns/op，延迟用 ns，内存用 MiB。'],
+ffi:['动态库','独立 C 程序调用动态库，比较打包 abort 和默认 unwind。0 为混合请求，其余为固定字节。'],
+wide:['连续申请','申请量以 MiB 计，只写 128 个位置。周期包括申请、触页和释放。Windows 最大 256 MiB。'],
+spread:['地址跨度','行是对象字节，列是地址跨度。有效区域固定 128 MiB。cycle 为释放和补充分配的每对象耗时。'],
+policy:['Linux 映射','直接映射实验，对比普通映射和 MAP_NORESERVE。请求大小以 MiB 计。']}
+let host=Object.keys(hosts)[0],g='speed',csv=[],cells=[]
+const num=x=>x==null?'—':x.toLocaleString('en-US',{maximumFractionDigits:3,useGrouping:false})
+const menu=(id,items,active,click)=>{
+ $(id).replaceChildren()
+ for(const [key,text] of items){
+  const el=document.createElement('button')
+  el.innerHTML=text
+  el.setAttribute('aria-pressed',key===active)
+  el.onclick=()=>click(key)
+  $(id).append(el)
+ }
+}
+function select(){
+ const summary=Object.entries(hosts).map(([h,name])=>{
+  const r=data.filter(x=>x[0]===h&&x[1]==='speed')
+  const all=r.filter(x=>x[5]==='bo')
+  const wins=all.filter(x=>!r.some(y=>y[2]===x[2]&&y[3]===x[3]&&y[6]<x[6])).length
+  return [h,name+'<b>'+wins+' / '+all.length+'</b><i style="width:'+100*wins/all.length+'%"></i>']
+ })
+ menu('overview',summary,host,k=>{host=k;select()})
+ const available=Object.keys(groups).filter(k=>data.some(x=>x[0]===host&&x[1]===k))
+ if(!available.includes(g)){g='speed';$('query').value=''}
+ menu('tabs',available.map(k=>[k,groups[k][0]]),g,k=>{g=k;$('query').value='';select()})
+ const metrics=[...new Set(data.filter(x=>x[0]===host&&x[1]===g).map(x=>x[4]))].filter(k=>k!=='unavailable')
+ const old=$('metric').value
+ $('metric').replaceChildren(...metrics.map(k=>new Option(k,k)))
+ $('metric').value=metrics.includes(old)?old:({tail:'p999',cache:'ns/op',memory:'idle'}[g]||metrics[0])
+ render()
+}
+function render(){
+ const m=$('metric').value,mode=$('display').selectedIndex
+ const rows={},cols=new Set()
+ for(const x of data){
+  const [h,group,c,n,k,a]=x
+  if(h!==host||group!==g||!(k===m||k==='unavailable'))continue
+  const key=['spread','wide','policy','ffi'].includes(g)?c:c+' × '+n
+  cols.add(a)
+  if(key.toLowerCase().includes($('query').value.trim().toLowerCase())) (rows[key]??={})[a]=x
+ }
+ const order=[...Object.keys(labels),'old','abort','unwind','ordinary','noreserve','128','4096','65536','1048576']
+ const names={...labels,old:'v0.4.0',128:'128 MiB',4096:'4 GiB',65536:'64 GiB',1048576:'1 TiB'}
+ const keys=order.filter(k=>cols.has(k))
+ const first={spread:'对象 B',ffi:'请求 B',wide:'请求 MiB',policy:'请求 MiB'}[g]||'场景 × 线程'
+ csv=[[first,...keys.map(k=>names[k]||k)]]
+ let html='<thead><tr>'+csv[0].map(s=>'<th>'+s+'</th>').join('')+'</tr></thead><tbody>'
+ cells=[]
+ for(const title of Object.keys(rows).sort((a,b)=>a.localeCompare(b,'en',{numeric:true}))){
+  const r=rows[title],base=r[keys[0]]?.[6]
+  const best=Math.min(...Object.values(r).map(x=>x[6]??Infinity))
+  csv.push([title])
+  html+='<tr><th>'+title+'</th>'
+  for(const k of keys){
+   const x=r[k]
+   if(!x){html+='<td>—</td>';csv.at(-1).push('');continue}
+   const val=[x[6],base>0&&x[6]!=null?x[6]/base:null,x[7],x[8]][mode]
+   csv.at(-1).push(val??'')
+   const cls=(k==='bo'?'bo ':'')+(mode<2&&x[6]===best?'best':'')
+   html+='<td class="'+cls+'" tabindex="0" data-k="'+cells.length+'">'+num(val)+(val==null?'':mode===1?'×':mode===3?'/'+x[9]:'')+'</td>'
+   cells.push([title,names[k]||k,x])
+  }
+  html+='</tr>'
+ }
+ $('grid').innerHTML=html+'</tbody>'
+ $('note').textContent=hosts[host]+' · '+Object.keys(rows).length+' 项　'+groups[g][1]
+}
+function inspect(el){
+ if(!el.hasAttribute('data-k'))return
+ const [title,name,x]=cells[+el.dataset.k]
+ $('title').textContent=title+' · '+name
+ $('desc').textContent=x[4]+'　中位数 '+num(x[6])+'　MAD '+num(x[7])+'　成功 '+x[8]+'/'+x[9]
+ const max=Math.max(...x[10].map(Math.abs),1e-9)
+ $('bars').innerHTML=x[10].map((v,i)=>'<div>#'+(i+1)+'<i style="width:'+Math.abs(v)*100/max+'%"></i><span>'+num(v)+'</span></div>').join('')
+ $('detail').showModal()
+}
+$('grid').onclick=e=>inspect(e.target)
+$('grid').onkeydown=e=>{if(e.key==='Enter')inspect(e.target)}
+$('metric').onchange=$('display').onchange=$('query').oninput=render
+$('save').onclick=()=>{
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob(['\ufeff'+csv.map(r=>r.join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}))
+ a.download=[host,g,$('metric').value,$('display').selectedIndex].join('-')+'.csv'
+ a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
+select()
+</script></html>
