@@ -1,0 +1,3 @@
+windows/samples.jsonl -text whitespace=cr-at-eol
+windows/rust.jsonl -text whitespace=cr-at-eol
+windows-p/rust.jsonl -text whitespace=cr-at-eol

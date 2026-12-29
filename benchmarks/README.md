@@ -1,5 +1,9 @@
 # Allocator comparisons
 
+The [C heap comparison](results/c-pages-85e74f2/README.md) runs eight
+allocators on five platforms. It includes separate C and SQLite results,
+paired library builds, and a [self-contained viewer](results/c-pages-85e74f2/index.html).
+
 See the [Windows 11 x86-64 report](results/6ea2fe3/windows/README.md) for 3,456 additional measurements on a Core i7-12700K.
 
 This separate workspace compares bomalloc, mimalloc 3.7.3, tikv-jemallocator

@@ -1,0 +1,33 @@
+{
+  "os": "Linux-7.0.0-44-generic-aarch64-with-glibc2.39",
+  "cpu": "aarch64",
+  "cpus": 6,
+  "compiler": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)\nbinary: rustc\ncommit-hash: 4ebd258257737d5b7635c116fa7d281627a7e937\ncommit-date: 2026-10-15\nhost: aarch64-unknown-linux-gnu\nrelease: 1.101.0-nightly\nLLVM version: 23.1.4\n",
+  "hashes": {
+    "bin/address-span": "5a921cfa7c574a21221cac40a07f7acb9cc6975c235cb75a101fbf5f6c5cb2c7",
+    "bin/bomalloc-compare": "a99113688339ec4802bad312263f8ebe30210f76e0ff9481f0d7340edf933617",
+    "bin/app-talc": "a21f3dc892424b62c7888847c08e0ab450c7d1478e04f44d7991a195a38f03d7",
+    "bin/app-sn": "9532aa09f95b66895f7e3e7d6843912add93fb3c85a771102a10943da1f69809",
+    "bin/c-api": "c26ca41a4d2fe7cec884f92935938694d19ec4baaeb4e5361705f48c86bb14b0",
+    "bin/compiler": "24965646e5a871d57f00726311d94396d289c57d2b2e346a619a5201c2f7abed",
+    "bin/rust-peers": "a1ea89490a83698a94772d756ac66bb6b76fcfa8dca186301ce26780d1361b31",
+    "bin/app-bo": "85213711a36ca0207995cf390a4acc55f0d1613f89a106d0e87496e45b486488",
+    "bin/app-ferroc": "7ae966ca26d1501c49adfb12b8373e06ea3c77ecf52d3feb2e50636983a46b77",
+    "bin/app-je": "cc4f59a6279cddf8c14de90bc0ec1435128cb426ea508e6c19c49acd8f5d6827",
+    "bin/app-mi": "891c1bfdefd303b0a9ba10deda680e30e41f9957a86460ec9c509c79ac6b4516",
+    "bin/app-sys": "94d4bd8584f13c18b4ae3629036e38254896700e65a164580b9a0904b2d18808",
+    "bin/app-rp": "01ba44c2245b93616af41ac8b8cafe188ce17a962fa3a7ef12aa9db7a02c2dc0",
+    "bin/old/bomalloc-compare": "d829f9ed306fa0e077539fc4d246bc6e7f216d573d7e254ae96c6ebcf1c4218d",
+    "bin/old/c-api": "42bc614f9cdb37ce30eb4cc6d1beeb1dd0e6fccaf7746df142e469cf0b1ee9b9",
+    "bin/old/libbomalloc_ffi.so": "23bfca4b8c0230b7174ce8dfdcb38ba4ddeb145f46081134733e91a4fa0e7771",
+    "bin/old/client": "34d123f298c245f65a239cd2a3537f1c350060bc6c7b7bfaa4d3bfdfd6dfdc6d",
+    "bin/unwind/libbomalloc_ffi.so": "5583f3932542b434dfd82feacf9ebc55454f975aa914809f630b9bb73dfe6fa3",
+    "bin/unwind/client": "34d123f298c245f65a239cd2a3537f1c350060bc6c7b7bfaa4d3bfdfd6dfdc6d",
+    "bin/abort/libbomalloc_ffi.so": "5f65e655b3da80f83f504a9fc06895be16764b26e7fbfdb3292cdfc16fb95103",
+    "bin/abort/client": "34d123f298c245f65a239cd2a3537f1c350060bc6c7b7bfaa4d3bfdfd6dfdc6d"
+  },
+  "start": 1798532215.8550708,
+  "scale": 4,
+  "end": 1798532574.400461,
+  "sha256": "3e17b74d8198f6035fb9a16cf4668e57450744f0da6a58657784fcc1566faadc"
+}

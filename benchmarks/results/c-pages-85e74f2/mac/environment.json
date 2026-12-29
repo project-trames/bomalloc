@@ -1,0 +1,33 @@
+{
+  "os": "macOS-27.0.1-arm64-arm-64bit",
+  "cpu": "arm",
+  "cpus": 12,
+  "compiler": "rustc 1.101.0-nightly (4ebd25825 2026-10-15)\nbinary: rustc\ncommit-hash: 4ebd258257737d5b7635c116fa7d281627a7e937\ncommit-date: 2026-10-15\nhost: aarch64-apple-darwin\nrelease: 1.101.0-nightly\nLLVM version: 23.1.4\n",
+  "hashes": {
+    "bin/app-rp": "aa7f828c73bb8eb007a3d54622c44fdd99d64a1e500b21b25025972604436188",
+    "bin/app-ferroc": "9dd44c0f6a6889c7a867b1b6cb0e3b6787c3e8632f0ea0c8f65fb8335be7a93d",
+    "bin/app-je": "bd953762bbf36b568f0a276e4db1a613172cb9932f72a251058e26b18682aa32",
+    "bin/rust-peers": "b98b9eaf177c5a9334f1f6ed0c4c4eb8065d745d7cb2b881d326996169f925b7",
+    "bin/app-sys": "eaaed02f01d60d894ff25241b4663c1437a1107bdade237d6365f129f250cc6e",
+    "bin/app-bo": "539e676e89c976f86caab84090f3da08e9f110f9b0f3324061fe5086556136da",
+    "bin/app-talc": "2dcb11d377450ddd0b253f8a0b5c8516b5d42f5587fd6ec24abbfaed0901c2c6",
+    "bin/app-sn": "497aa72396c434df8253cfd569a2e8e6d9a3ad74c8ec58f9ff05f75956dbed25",
+    "bin/address-span": "e7438365177e95e77a4cd8417057e5ffc7ddc3c56d173b01085667f43554fd89",
+    "bin/bomalloc-compare": "9d5d4b72546ed739848a7555b1adcc72b7726e86873afc42af360ea92613df58",
+    "bin/app-mi": "4071c6307a80e8eee289225a61a11da70e76a8233d25fd21a78e8d50ba232637",
+    "bin/compiler": "51b79471616b5cdf7ace7231301ef86968bfd8a750986b84e9fb3e1b7b96d844",
+    "bin/c-api": "6bb6251adc171629dbaed6f4f2295ec4474d71841a0c1a115a9845411969cc62",
+    "bin/abort/libbomalloc_ffi.dylib": "7e117b97639687f0e2f1e2ecf70a4ef6ec20732dd82e869c1f09e414ae7e00dc",
+    "bin/abort/client": "849bfb2f3e0d5e2d589c7e948183cea88c59893426201e00dddcf2a687a932a2",
+    "bin/old/bomalloc-compare": "eedb35bcee76460a314edd808dac4b604f5aecacb7fbf7fc3515cae231f00aff",
+    "bin/old/libbomalloc_ffi.dylib": "30d747a3ceef0dcce39a753a79e7d9ecbe3f007437a915e5242009da1f766326",
+    "bin/old/client": "849bfb2f3e0d5e2d589c7e948183cea88c59893426201e00dddcf2a687a932a2",
+    "bin/old/c-api": "c4a60e1869f8d2a2db060aecc784c2d7784f1fca653ae958ca55ff3d41c917e8",
+    "bin/unwind/libbomalloc_ffi.dylib": "7b3c923c8b8a2ca0310868443b36ce3d1f770c0da03c0a43a6c67ec3f036fb80",
+    "bin/unwind/client": "849bfb2f3e0d5e2d589c7e948183cea88c59893426201e00dddcf2a687a932a2"
+  },
+  "start": 1798531884.418485,
+  "scale": 4,
+  "end": 1798532196.210864,
+  "sha256": "56057d3aacd5c2dfecd2e62b98c8f68a2439128b7d58a634860de51113e1f19e"
+}
