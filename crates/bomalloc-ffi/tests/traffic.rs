@@ -68,13 +68,14 @@ fn exchange_live_batches() {
     let batches = std::env::var("BO_STRESS_BATCHES").map_or(256, |s| s.parse::<usize>().unwrap());
     let (send, mut recv) = channel();
     std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(4);
         let mut last = Some(send);
         for id in 0..4 {
             let (next, rx) = channel();
             let outgoing = if id == 3 { last.take().unwrap() } else { next };
             let incoming = recv;
             recv = rx;
-            scope.spawn(move || {
+            handles.push(scope.spawn(move || {
                 let mut batch: Vec<Option<Block>> = (0..64).map(|_| None).collect();
                 let mut x = 1691u32 + id;
                 for step in 0..batches {
@@ -114,7 +115,12 @@ fn exchange_live_batches() {
                 for b in batch.into_iter().flatten() {
                     b.check(b.cap);
                 }
-            });
+            }));
+        }
+        // Scope completion alone can precede TLS destruction. Wait for each
+        // native thread to return its cached blocks before checking totals.
+        for handle in handles {
+            handle.join().unwrap();
         }
     });
     bo_collect();
